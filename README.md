@@ -120,6 +120,22 @@ if (!claim.ok) throw new Error('This slip was already used')
 
 The memory store only works inside one process. For more than one instance use the Redis store in [`examples/redis-store.js`](examples/redis-store.js), or, best of all, a unique index on `(sending_bank, trans_ref)` in your payments table.
 
+Pass your order id and a customer who retries the same order is not treated as a cheat:
+
+```ts
+await guard.claim(slip, 'order-41') // { ok: true, key }
+await guard.claim(slip, 'order-41') // { ok: true, key, repeated: true }
+await guard.claim(slip, 'order-42') // { ok: false, reason: 'duplicate', usedBy: 'order-41' }
+```
+
+On one machine, `SqliteStore` keeps used slips in a file, so they survive a restart (Node.js 22.13 or newer):
+
+```ts
+import { SqliteStore } from 'promptpay-slip-parser/server'
+
+const guard = createSlipGuard({ store: await SqliteStore.open('slips.db') })
+```
+
 ### Confirm the transfer with your bank
 
 ```ts
@@ -157,6 +173,40 @@ Saved qr.png
 
 Without `-o` it draws the QR in the terminal.
 
+## Run it as a service
+
+For PHP, Python, Go or anything else, run the parser and the duplicate check as a small HTTP service. It keeps used slips in one SQLite file and calls nothing outside your machine. Needs Node.js 22.13 or newer, or Docker.
+
+```bash
+SLIP_API_KEY=change-me npx promptpay-slip-parser serve --port 8080 --db slips.db
+# or, from a clone of this repository
+docker build -t slip . && docker run -p 127.0.0.1:8080:8080 -v slips:/data -e SLIP_API_KEY=change-me slip
+```
+
+Send the image bytes as the request body, or the QR text as `text/plain`:
+
+```console
+$ curl -H 'Authorization: Bearer change-me' --data-binary @slip.png 'localhost:8080/v1/claim?ref=order-41'
+{"ok":true,"key":"slip:bank:006:KTB2610021042000123","ref":"order-41","repeated":false,"slip":{...}}
+$ curl -H 'Authorization: Bearer change-me' --data-binary @slip.png 'localhost:8080/v1/claim?ref=order-42'
+{"ok":false,"code":"DUPLICATE_SLIP","message":"This slip was already used","usedBy":"order-41","slip":{...}}
+```
+
+| Endpoint                     | What it does                                                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/read`              | Read a slip. 200, or 422 with a [code](#promptpay-slip-parser)                                                |
+| `POST /v1/claim?ref=<order>` | Read it and mark it as used by this order. 200, also when the same order retries; 409 if another order has it |
+| `POST /v1/release?key=&ref=` | Undo a claim, for example when the bank API was down. 204, or 409 if another order holds the slip             |
+| `GET /health`                | 200 when the process is up. No API key needed                                                                 |
+
+The usual flow is claim, ask your bank with `sendingBank` and `transRef`, then ship, or release if the bank could not be reached. **A successful claim does not mean the money arrived.**
+
+- It listens on 127.0.0.1 by default and refuses any other address without `SLIP_API_KEY`. It speaks plain HTTP: put TLS in front if requests leave the machine.
+- Uploads are limited to 10 MB and 50 megapixels. The size in the image header is checked before decoding.
+- A used slip stays blocked for 10 years. Back up the `.db` file like any other business record.
+- Logs have the endpoint, status and time, never the transaction reference.
+- One process handled about 110 slips/s at 720×1280 and 40/s for a full phone screenshot (Apple M2, 8 parallel clients on the same machine). For more, start more processes on the same file. For several machines, use the library with Redis or your own database.
+
 ## Examples
 
 | File                                                   | What it shows                                                                 |
@@ -186,7 +236,7 @@ $ curl -F slip=@promptpay-only.png localhost:3000/orders/42/slip
 | -------------------------------------------------------------- | --------------------------------------------------------------- |
 | `parseSlip(text)`                                              | `{ ok: true, slip }` or `{ ok: false, code, message, slip? }`   |
 | `slipKey(slip)`                                                | Stable de-duplication key, e.g. `bank:004:016275104552BTF04123` |
-| `createSlipGuard({ store?, ttlSeconds?, prefix? })`            | `{ claim(slip), release(slip) }`                                |
+| `createSlipGuard({ store?, ttlSeconds?, prefix? })`            | `{ claim(slip, ref?), release(slip, ref?) }`                    |
 | `MemoryStore`                                                  | Default in-process `SlipStore`                                  |
 | `verifySlip(slip, verifier, expect?)`                          | `{ ok: true, transfer }` or `{ ok: false, reason, problems? }`  |
 | `checkTransfer(transfer, expect)`                              | List of problems, empty when the transfer matches               |
@@ -218,11 +268,19 @@ Error codes from `parseSlip` and `readSlip`:
 | `readQrCodes(image)` | Every QR code in the image with its position                                                 |
 | `setWasmUrl(url)`    | Load `zxing_reader.wasm` from your own server (browser)                                      |
 
+### `promptpay-slip-parser/server`
+
+| Function                                                                         | Returns                                 |
+| -------------------------------------------------------------------------------- | --------------------------------------- |
+| `createSlipServer({ store, apiKey?, maxBytes?, maxPixels?, ttlSeconds?, log? })` | A `node:http` server, not listening yet |
+| `SqliteStore.open(path)`                                                         | Promise of a file-backed `SlipStore`    |
+
 ### CLI
 
 ```
 promptpay-slip-parser <image | payload | -> [--json]
 promptpay-slip-parser qr <mobile | id> [--amount <baht>] [-o file.png|file.svg]
+promptpay-slip-parser serve [--port 8080] [--host 127.0.0.1] [--db slips.db]
 ```
 
 Exit codes: `0` slip OK, `1` no slip found, `2` usage or file error, `3` CRC mismatch. `--json` prints the same object the library returns, so it is easy to use from shell scripts or other languages.
@@ -314,7 +372,7 @@ No. It parses, `bank` is undefined and `warnings` says the code is unknown. New 
 
 ### The QR is not found in my image.
 
-Very small or heavily compressed QR codes can fail. LINE and Facebook re-compress images; ask for the original file if you can, or crop around the QR. If you have an image that should work, open an issue with a version where personal data is blurred out (keep the QR intact).
+[docs/robustness.md](docs/robustness.md) shows how much blur, noise and shrinking the reader survives. Very small or heavily compressed QR codes can fail. LINE and Facebook re-compress images; ask for the original file if you can, or crop around the QR. If you have an image that should work, open an issue with a version where personal data is blurred out (keep the QR intact).
 
 ### Does it read K PLUS / SCB EASY / other e-slips without a QR?
 
@@ -322,7 +380,7 @@ No. Without the QR there is nothing reliable to read.
 
 ### Python? PHP?
 
-The CLI with `--json` works from any language. The format tables above are enough to port the parser; `src/slip.ts` and `src/tlv.ts` together are about 220 lines.
+Run it [as a service](#run-it-as-a-service). For a script, the CLI with `--json` works from any language. The format tables above are enough to port the parser; `src/slip.ts` and `src/tlv.ts` together are about 220 lines.
 
 ## Development
 
@@ -330,6 +388,7 @@ The CLI with `--json` works from any language. The format tables above are enoug
 npm install
 npm test          # vitest, includes real image decoding and CLI runs
 npm run lint && npm run typecheck
+npm run bench     # score readSlip on damaged slips, rewrites docs/robustness.md
 npm run fixtures  # re-render the synthetic slips in test/fixtures
 npm run demo      # build the browser demo and serve it
 ```

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 - unreleased
+
+- `promptpay-slip-parser serve`: an HTTP service with `/v1/read`, `/v1/claim` and `/v1/release`, so any language can use the parser and the duplicate check. API key, upload and pixel limits, clean shutdown. Dockerfile included
+- `SqliteStore`: used slips in a file that survives restarts and can be shared by several processes (Node.js 22.13+)
+- `guard.claim(slip, ref)`: a retry for the same order returns `repeated: true` instead of `duplicate`; duplicates report `usedBy`
+- `readSlip` tries a second binarizer when it finds nothing, which rescues dark, noisy photos. Measured in [docs/robustness.md](docs/robustness.md)
+- Custom stores keep working. `SlipStore.claim` and `release` receive an optional `ref`, and `holder` is optional
+
 ## 0.1.0 - 2026-10-02
 
 First release.
