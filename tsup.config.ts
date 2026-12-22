@@ -9,9 +9,18 @@ export default defineConfig([
     target: 'es2022',
   },
   {
+    // Node only: node:http and node:sqlite
+    entry: { server: 'src/server.ts' },
+    format: ['esm', 'cjs'],
+    dts: { compilerOptions: { ignoreDeprecations: '6.0' } },
+    target: 'node20',
+    removeNodeProtocol: false, // node:sqlite does not exist without the prefix
+  },
+  {
     entry: { cli: 'src/cli.ts' },
     format: ['esm'],
     target: 'node20',
+    removeNodeProtocol: false,
     banner: { js: '#!/usr/bin/env node' },
   },
 ])

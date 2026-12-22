@@ -120,6 +120,22 @@ if (!claim.ok) throw new Error('สลิปนี้ถูกใช้ไปแ
 
 memory store ใช้ได้เฉพาะตอนรันโปรเซสเดียว ถ้ามีหลาย instance ให้ใช้ Redis store ใน [`examples/redis-store.js`](examples/redis-store.js) หรือดีที่สุดคือทำ unique index ที่ `(sending_bank, trans_ref)` ในตาราง payment ของคุณเลย
 
+ส่งเลขออเดอร์เป็นตัวที่สองด้วย ลูกค้าที่กดส่งซ้ำในออเดอร์เดิมจะได้ไม่โดนมองว่าโกง
+
+```ts
+await guard.claim(slip, 'order-41') // { ok: true, key }
+await guard.claim(slip, 'order-41') // { ok: true, key, repeated: true }
+await guard.claim(slip, 'order-42') // { ok: false, reason: 'duplicate', usedBy: 'order-41' }
+```
+
+ถ้ารันบนเครื่องเดียว `SqliteStore` จะเก็บสลิปที่ใช้แล้วลงไฟล์ รีสตาร์ตแล้วไม่หาย (ต้องใช้ Node.js 22.13 ขึ้นไป)
+
+```ts
+import { SqliteStore } from 'promptpay-slip-parser/server'
+
+const guard = createSlipGuard({ store: await SqliteStore.open('slips.db') })
+```
+
 ### ตรวจกับธนาคารว่าเงินเข้าจริง
 
 ```ts
@@ -156,6 +172,40 @@ Saved qr.png
 ```
 
 ถ้าไม่ใส่ `-o` จะวาด QR ออกมาใน terminal ให้เลย
+
+## รันเป็น service
+
+ถ้าระบบเป็น PHP, Python, Go หรือภาษาอื่น ให้รันตัวอ่านสลิปกับตัวกันสลิปซ้ำเป็น HTTP service เล็ก ๆ ข้อมูลอยู่ในไฟล์ SQLite ไฟล์เดียว และไม่เรียกออกไปนอกเครื่อง ต้องใช้ Node.js 22.13 ขึ้นไป หรือ Docker
+
+```bash
+SLIP_API_KEY=change-me npx promptpay-slip-parser serve --port 8080 --db slips.db
+# หรือจากโฟลเดอร์ที่โคลนมา
+docker build -t slip . && docker run -p 127.0.0.1:8080:8080 -v slips:/data -e SLIP_API_KEY=change-me slip
+```
+
+ส่งไบต์ของรูปเป็น request body ได้เลย หรือส่งข้อความจาก QR เป็น `text/plain`
+
+```console
+$ curl -H 'Authorization: Bearer change-me' --data-binary @slip.png 'localhost:8080/v1/claim?ref=order-41'
+{"ok":true,"key":"slip:bank:006:KTB2610021042000123","ref":"order-41","repeated":false,"slip":{...}}
+$ curl -H 'Authorization: Bearer change-me' --data-binary @slip.png 'localhost:8080/v1/claim?ref=order-42'
+{"ok":false,"code":"DUPLICATE_SLIP","message":"This slip was already used","usedBy":"order-41","slip":{...}}
+```
+
+| Endpoint                       | ทำอะไร                                                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `POST /v1/read`                | อ่านสลิป ได้ 200 หรือ 422 พร้อมรหัสสาเหตุ                                                        |
+| `POST /v1/claim?ref=<ออเดอร์>` | อ่านแล้วจองสลิปให้ออเดอร์นี้ ได้ 200 (ออเดอร์เดิมส่งซ้ำก็ได้ 200) ถ้าออเดอร์อื่นใช้ไปแล้วได้ 409 |
+| `POST /v1/release?key=&ref=`   | ยกเลิกการจอง เช่นตอน API ธนาคารล่ม ได้ 204 ถ้าเป็นของออเดอร์อื่นได้ 409                          |
+| `GET /health`                  | ได้ 200 เมื่อโปรเซสทำงานอยู่ ไม่ต้องใช้ API key                                                  |
+
+ลำดับที่ควรใช้คือ claim แล้วถามธนาคารด้วย `sendingBank` กับ `transRef` ผ่านแล้วค่อยส่งของ ถ้าติดต่อธนาคารไม่ได้ให้ release **claim ผ่านไม่ได้แปลว่าเงินเข้าแล้ว**
+
+- ค่าเริ่มต้นเปิดเฉพาะ 127.0.0.1 ถ้าจะเปิดให้เครื่องอื่นเรียกต้องตั้ง `SLIP_API_KEY` ก่อน ตัว service เป็น HTTP ธรรมดา ถ้าวิ่งออกนอกเครื่องให้มี TLS อยู่ข้างหน้า
+- รับไฟล์ไม่เกิน 10 MB และรูปไม่เกิน 50 ล้านพิกเซล โดยเช็กขนาดจาก header ก่อนถอดรหัส
+- สลิปที่ใช้แล้วถูกกันไว้ 10 ปี ไฟล์ `.db` จึงควรสำรองเหมือนข้อมูลธุรกิจอื่น
+- log มีแค่ endpoint สถานะ และเวลา ไม่มีเลขอ้างอิงรายการ
+- หนึ่งโปรเซสทำได้ราว 110 สลิปต่อวินาทีที่ขนาด 720×1280 และ 40 ต่อวินาทีสำหรับภาพหน้าจอเต็ม (Apple M2 ยิงพร้อมกัน 8 ตัวจากเครื่องเดียวกัน) ถ้าไม่พอให้เปิดหลายโปรเซสที่ใช้ไฟล์เดียวกัน
 
 ## ตัวอย่าง
 

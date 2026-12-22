@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,3 +26,39 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm pack --dry-run
+
+  # Install the packed tarball the way a user would, and use it.
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci && npm run build && npm pack
+      - run: |
+          mkdir /tmp/app && cp promptpay-slip-parser-*.tgz /tmp/app/package.tgz
+          cd /tmp/app && npm init -y && npm install ./package.tgz
+          npx promptpay-slip-parser "$GITHUB_WORKSPACE/test/fixtures/bank-basic.png"
+          node -e "require('promptpay-slip-parser'); require('promptpay-slip-parser/image'); require('promptpay-slip-parser/server')"
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t slip .
+      - name: Used slips survive a new container
+        run: |
+          start() {
+            docker run -d --name slip -p 8080:8080 -v slips:/data -e SLIP_API_KEY=ci slip
+            for i in $(seq 1 30); do curl -fs localhost:8080/health && return 0; sleep 1; done
+            docker logs slip; return 1
+          }
+          claim() {
+            curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci' \
+              --data-binary @test/fixtures/bank-basic.png "localhost:8080/v1/claim?ref=$1"
+          }
+          start && test "$(claim order-1)" = 200
+          docker rm -f slip
+          start && test "$(claim order-2)" = 409 && test "$(claim order-1)" = 200

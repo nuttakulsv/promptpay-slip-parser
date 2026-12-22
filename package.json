@@ -1,6 +1,6 @@
 {
   "name": "promptpay-slip-parser",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Read Thai bank transfer slips and PromptPay QR codes: decode the slip QR from an image, check its CRC, identify the bank, and block reused slips.",
   "keywords": [
     "promptpay",
@@ -45,6 +45,16 @@
         "default": "./dist/image.cjs"
       }
     },
+    "./server": {
+      "import": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      },
+      "require": {
+        "types": "./dist/server.d.cts",
+        "default": "./dist/server.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.cjs",
@@ -64,10 +74,11 @@
     "dev": "tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "oxlint src test scripts examples",
+    "lint": "oxlint src test scripts examples benchmark",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "fixtures": "tsx scripts/make-fixtures.ts",
+    "bench": "tsx benchmark/run.ts",
     "demo": "npm run build && tsx scripts/build-demo.ts && npx serve examples/browser",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
