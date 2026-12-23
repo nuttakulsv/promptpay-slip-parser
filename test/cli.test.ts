@@ -1,11 +1,15 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
+// Any attempt to use the network fails the test: slips must never leave the machine.
+const OFFLINE = 'data:text/javascript,globalThis.fetch=()=>{throw new Error("network used")}'
+
 function cli(args: string[], input?: string | Buffer) {
-  const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...args], {
+  const node = ['--import', OFFLINE, '--import', 'tsx', 'src/cli.ts']
+  const r = spawnSync(process.execPath, [...node, ...args], {
     input,
     encoding: 'utf8',
   })
@@ -18,6 +22,23 @@ describe('cli', () => {
     expect(r.code).toBe(0)
     expect(r.out).toContain('016275104552BTF04123')
     expect(r.out).toContain('KBANK')
+  })
+
+  it('reads a folder, finds the slip that was sent twice and writes CSV', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'slips-'))
+    copyFileSync('test/fixtures/bank-basic.png', join(dir, 'a.png'))
+    copyFileSync('test/fixtures/bank-basic.png', join(dir, 'b, again.png'))
+    copyFileSync('test/fixtures/no-qr.png', join(dir, 'c.png'))
+    writeFileSync(join(dir, 'notes.txt'), 'not an image')
+    mkdirSync(join(dir, 'old.png'))
+    const r = cli([dir, '--csv'])
+    expect(r.code).toBe(1)
+    const lines = r.out.trimEnd().split('\r\n')
+    expect(lines).toHaveLength(4)
+    expect(lines[1]).toBe(`${join(dir, 'a.png')},ok,KBANK,016275104552BTF04123,`)
+    expect(lines[2]).toContain('again.png",duplicate,KBANK')
+    expect(lines[3]).toContain('no_qr_found')
+    expect(cli([dir]).out).toContain('3 files: 1 ok, 1 duplicate, 1 not readable')
   })
 
   it('reads a payload from an argument and prints JSON', () => {

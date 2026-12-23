@@ -1,15 +1,15 @@
 # Bank codes
 
-`sendingBank` in a slip QR is the 3-digit financial institution code assigned by the
-Bank of Thailand. The table in [`src/banks.ts`](../src/banks.ts) was cross-checked
-against these lists (October 2026):
+`sendingBank` in a slip QR is the 3-digit code the Bank of Thailand gives to each institution. The table in
+[`src/banks.ts`](../src/banks.ts) has 38 of them, checked against (December 2026):
 
-- 2C2P payout bank codes, Thailand section: https://developer.2c2p.com/docs/payout-bank-code
-- Thunder Solution bank code reference: https://document.thunder.in.th/en/reference/bank-codes
+- [2C2P payout bank codes](https://developer.2c2p.com/docs/payout-bank-code), Thailand section
+- [Thunder bank codes](https://document.thunder.in.th/en/reference/bank-codes)
+- [EasySlip bank codes](https://document.easyslip.com)
+- [Deposit Protection Agency](https://www.dpa.or.th/Protected-Financial-Institutions), for which banks still exist
 
-Domestic banks below appear in both lists. 066, 079, 080 and the foreign branches
-come from the 2C2P list only. 088 (CLICX, Thailand's first virtual bank, licensed by
-the Bank of Thailand in May 2026) appears in both.
+A test reads a generated slip image for every bank in the table. The slip layout is the same for all of them;
+no real slips were used, so a bank app that prints something unusual could still surprise us.
 
 | Code | Abbr.  | Bank                                               |
 | ---- | ------ | -------------------------------------------------- |
@@ -31,18 +31,18 @@ the Bank of Thailand in May 2026) appears in both.
 | 070  | ICBCT  | ICBC (Thai)                                        |
 | 071  | TCRB   | Thai Credit Bank                                   |
 | 073  | LHBANK | Land and Houses Bank                               |
-| 079  | ANZ    | ANZ Bank (Thai)                                    |
 | 080  | SMTB   | Sumitomo Mitsui Trust Bank (Thai)                  |
 | 088  | CLICX  | CLICX Bank (virtual bank, opened June 2026)        |
 | 098  | SME D  | SME Development Bank of Thailand                   |
 
-Foreign bank branches: 008 JPMorgan Chase, 009 OCBC, 010 MUFG, 017 Citibank,
-018 SMBC, 020 Standard Chartered (Thai), 023 RHB, 026 Mega International Commercial
-Bank, 027 Bank of America, 029 Indian Overseas Bank, 031 HSBC, 032 Deutsche Bank,
-039 Mizuho, 045 BNP Paribas, 052 Bank of China.
+Foreign banks: 008 JPMorgan Chase, 009 OCBC, 017 Citibank, 018 SMBC, 020 Standard Chartered (Thai), 023 RHB,
+026 Mega International Commercial Bank, 027 Bank of America, 029 Indian Overseas Bank, 031 HSBC,
+032 Deutsche Bank, 039 Mizuho, 045 BNP Paribas, 052 Bank of China (Thai).
 
-Left out on purpose: codes of banks that no longer exist (065 Thanachart, merged into
-TTB) and codes no source could confirm. Unknown codes still parse; you get the raw
-code in `sendingBank` and a warning instead of `bank`.
+Closed, kept so that old slips can be named: 010 MUFG (2015, now 025 BAY), 065 Thanachart (2021, now 011 TTB),
+079 ANZ (2022). These slips carry a warning.
+
+An unknown code still parses. You get the raw code in `sendingBank` and a warning instead of `bank`. Virtual banks
+other than CLICX are not listed because no source has published their codes yet.
 
 Found a missing or wrong entry? Open an issue with a link to the source.

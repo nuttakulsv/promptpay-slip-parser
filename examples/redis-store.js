@@ -15,15 +15,28 @@ export class RedisSlipStore {
     this.client = client
   }
 
-  async claim(key, ttlSeconds) {
+  async claim(key, ttlSeconds, owner) {
     // SET NX is atomic: only the first request gets "OK".
-    return (await this.client.set(key, String(Date.now()), { NX: true, EX: ttlSeconds })) === 'OK'
+    return (
+      (await this.client.set(key, JSON.stringify(owner), { NX: true, EX: ttlSeconds })) === 'OK'
+    )
   }
 
-  async release(key) {
-    await this.client.del(key)
+  async release(key, claimId) {
+    if (claimId === undefined) return (await this.client.del(key)) === 1
+    // Compare and delete in one step, or a newer claim could slip in between.
+    const script = `
+      local owner = redis.call('GET', KEYS[1])
+      if owner and cjson.decode(owner).id == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+      return 0`
+    return (await this.client.eval(script, { keys: [key], arguments: [claimId] })) === 1
+  }
+
+  async holder(key) {
+    const owner = await this.client.get(key)
+    return owner ? JSON.parse(owner) : undefined
   }
 }
 
-// ioredis has a different signature:
-//   async claim(key, ttl) { return (await redis.set(key, '1', 'EX', ttl, 'NX')) === 'OK' }
+// ioredis takes the same commands with a different signature, for example
+//   redis.set(key, JSON.stringify(owner), 'EX', ttlSeconds, 'NX')

@@ -1,7 +1,10 @@
 name: Release
 
 # Push a tag such as v0.2.0. npm accepts the upload through trusted publishing (OIDC), so there is
-# no token to leak. Set it up once at npmjs.com > package > Settings > Trusted publisher.
+# no token to leak. That needs a package that exists, so publish the first version by hand:
+#   npm login && npm publish --access public
+# then set it up once at npmjs.com > package > Settings > Trusted publisher.
+# Until the repository variable NPM_RELEASE is "true", a tag publishes nothing.
 on:
   push:
     tags: ['v*']
@@ -12,6 +15,7 @@ permissions:
 
 jobs:
   npm:
+    if: vars.NPM_RELEASE == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -142,3 +142,29 @@ describe('slipKey', () => {
     expect(slipKey(a)).not.toBe(slipKey(b))
   })
 })
+
+describe('parseSlip: payloads that readers could understand differently', () => {
+  const bank = (...inner: [string, string][]) =>
+    withCrc(
+      encodeTlv([
+        { id: '00', value: encodeTlv(inner.map(([id, value]) => ({ id, value }))) },
+        { id: '51', value: 'TH' },
+      ]),
+      '91',
+    )
+
+  it('refuses a second reference, and odd banks and references', () => {
+    const start: [string, string][] = [
+      ['00', '000001'],
+      ['01', '004'],
+    ]
+    expect(parseSlip(bank(...start, ['02', 'REAL1'])).ok).toBe(true)
+    for (const payload of [
+      bank(...start, ['02', 'FAKE1'], ['02', 'REAL1']),
+      bank(['00', '000001'], ['01', '4'], ['02', 'REAL1']),
+      bank(...start, ['02', 'REAL1 ']),
+    ]) {
+      expect(parseSlip(payload)).toMatchObject({ ok: false, code: 'NOT_A_SLIP' })
+    }
+  })
+})

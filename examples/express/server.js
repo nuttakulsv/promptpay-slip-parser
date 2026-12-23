@@ -1,55 +1,41 @@
 import express from 'express'
 import multer from 'multer'
-import { createSlipGuard, verifySlip } from 'promptpay-slip-parser'
-import { readSlip } from 'promptpay-slip-parser/image'
+import { createSlipGuard } from 'promptpay-slip-parser'
+import { checkSlip } from 'promptpay-slip-parser/check'
+import { SqliteStore } from 'promptpay-slip-parser/server'
+import { easySlip } from 'promptpay-slip-parser/verifiers'
 
 const app = express()
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } })
 
-// One instance only. With several instances, pass a Redis store (see ../redis-store.js).
-const guard = createSlipGuard()
+// Used slips are kept in a file. With several machines, use a shared store (../redis-store.js).
+const guard = createSlipGuard({ store: await SqliteStore.open('slips.db') })
 
-// Plug in your bank or provider here (see ../verifiers.js). Without one, slips are
-// accepted as "pending" and someone still has to check the bank statement.
-const verifier = null
+// Without a key the example still runs, but nobody confirms that the money arrived.
+const { EASYSLIP_KEY, RECEIVER_ACCOUNT } = process.env
+const orders = new Map([['42', { amount: 1250 }]]) // your database
+
+const HTTP_STATUS = { paid: 200, unverified: 202, pending: 202, duplicate: 409 }
 
 app.post('/orders/:id/slip', upload.single('slip'), async (req, res) => {
+  const order = orders.get(req.params.id)
+  if (!order) return res.status(404).json({ error: 'No such order' })
   if (!req.file) return res.status(400).json({ error: 'Send the slip image in the "slip" field' })
 
-  const read = await readSlip(req.file.buffer)
-  if (!read.ok) return res.status(422).json({ error: read.code, message: read.message })
+  const result = await checkSlip(req.file.buffer, {
+    ref: req.params.id,
+    guard,
+    ...(EASYSLIP_KEY && {
+      verifier: easySlip({ apiKey: EASYSLIP_KEY }),
+      expect: { amount: order.amount, receiverAccount: RECEIVER_ACCOUNT, maxAgeMinutes: 60 },
+    }),
+  })
 
-  const claim = await guard.claim(read.slip)
-  if (!claim.ok)
-    return res.status(409).json({ error: 'DUPLICATE_SLIP', message: 'This slip was already used' })
-
-  if (!verifier) {
-    return res.status(202).json({ status: 'pending', slip: summary(read.slip) })
-  }
-
-  const expectedAmount = 1250 // load from your order
-  try {
-    const result = await verifySlip(read.slip, verifier, {
-      amount: expectedAmount,
-      maxAgeMinutes: 60,
-    })
-    if (!result.ok) {
-      if (result.reason === 'NOT_FOUND') await guard.release(read.slip)
-      return res.status(422).json({ error: result.reason, problems: result.problems })
-    }
-    return res.json({ status: 'paid', slip: summary(read.slip), amount: result.transfer.amount })
-  } catch (err) {
-    // The provider failed, not the customer: let them try again later.
-    await guard.release(read.slip)
-    return res.status(503).json({ error: 'VERIFY_UNAVAILABLE', message: err.message })
-  }
+  if (result.status === 'pending') console.error(result.error) // provider down: check again later
+  // Send the customer the outcome, not the provider's data about the sender.
+  const { status, code, problems } = result
+  res.status(HTTP_STATUS[status] ?? 422).json({ status, code, problems })
 })
-
-function summary(slip) {
-  return slip.kind === 'bank'
-    ? { bank: slip.bank?.abbr ?? slip.sendingBank, transRef: slip.transRef }
-    : { wallet: 'truemoney', transactionId: slip.transactionId }
-}
 
 const port = Number(process.env.PORT ?? 3000)
 app.listen(port, () => console.log(`listening on http://localhost:${port}`))

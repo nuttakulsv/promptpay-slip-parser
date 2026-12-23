@@ -1,7 +1,11 @@
-// Verifier examples for bank Open APIs. Field names follow the slip verification
-// response that SCB and KBank share (sendingBank, transRef, transDate, amount,
-// sender/receiver.account.value). Check your bank's current docs before going live:
-// these APIs need a merchant account, OAuth credentials and, for KBank, mutual TLS.
+// Ask the bank itself instead of a slip checking service. Both APIs need a merchant contract,
+// OAuth credentials and, for KBank, mutual TLS, so they are examples and not part of the package.
+//
+// SCB:   written from the public reference. It documents QR 30 payments and sendingBank 014 only.
+// KBank: written from public clients, because the portal needs a login. Compare it with your spec.
+//
+// Return null only when the bank says there is no such transfer. Throw for everything else, so
+// that a bad key or an outage never looks like a fake slip.
 
 /**
  * SCB Open API: GET /v1/payment/billpayment/transactions/{transRef}?sendingBank=xxx
@@ -10,7 +14,7 @@
  */
 export function scbVerifier({ baseUrl = 'https://api.partners.scb/partners/', apiKey, getToken }) {
   return async (slip) => {
-    if (slip.kind !== 'bank') return null
+    if (slip.kind !== 'bank') throw new Error('SCB can only look up bank slips')
     const url = new URL(
       `v1/payment/billpayment/transactions/${encodeURIComponent(slip.transRef)}`,
       baseUrl,
@@ -23,10 +27,11 @@ export function scbVerifier({ baseUrl = 'https://api.partners.scb/partners/', ap
         requestUId: crypto.randomUUID(),
         'accept-language': 'EN',
       },
+      signal: AbortSignal.timeout(10_000),
     })
     const body = await res.json()
+    if (body.status?.code === 1104) return null // "Requested entity record does not exist"
     if (body.status?.code !== 1000) {
-      if (res.status === 404 || res.status === 400) return null
       throw new Error(`SCB ${body.status?.code}: ${body.status?.description}`)
     }
     return toTransfer(body.data)
@@ -36,16 +41,18 @@ export function scbVerifier({ baseUrl = 'https://api.partners.scb/partners/', ap
 /**
  * KBank Open API: POST /v1/verslip/kbank/verify
  * Requires the client certificate configured on your HTTP agent (mutual TLS).
- * @param {{ baseUrl?: string, getToken: () => Promise<string>, fetchImpl?: typeof fetch }} opts
+ * @param {{ baseUrl?: string, getToken: () => Promise<string>, notFoundCodes: string[], fetchImpl?: typeof fetch }} opts
+ *   `notFoundCodes`: the statusCode values that mean "no such transfer" in your KBank spec
  * @returns {import('promptpay-slip-parser').Verifier}
  */
 export function kbankVerifier({
   baseUrl = 'https://openapi.kasikornbank.com/',
   getToken,
+  notFoundCodes,
   fetchImpl = fetch,
 }) {
   return async (slip) => {
-    if (slip.kind !== 'bank') return null
+    if (slip.kind !== 'bank') throw new Error('KBank can only look up bank slips')
     const res = await fetchImpl(new URL('v1/verslip/kbank/verify', baseUrl), {
       method: 'POST',
       headers: { authorization: `Bearer ${await getToken()}`, 'content-type': 'application/json' },
@@ -54,12 +61,12 @@ export function kbankVerifier({
         rqDt: new Date().toISOString(),
         data: { sendingBank: slip.sendingBank, transRef: slip.transRef },
       }),
+      signal: AbortSignal.timeout(10_000),
     })
     const body = await res.json()
-    if (body.statusCode !== '0000') {
-      if (res.ok) return null
+    if (notFoundCodes.includes(body.statusCode)) return null
+    if (body.statusCode !== '0000')
       throw new Error(`KBank ${body.statusCode}: ${body.statusMessage}`)
-    }
     return toTransfer(body.data)
   }
 }
@@ -77,29 +84,9 @@ function toTransfer(data) {
     sender: { name: data.sender?.displayName, account: data.sender?.account?.value },
     receiver: {
       name: data.receiver?.displayName,
-      account: data.receiver?.account?.value || data.receiver?.proxy?.value,
+      account: data.receiver?.account?.value,
+      proxy: data.receiver?.proxy?.value,
     },
     raw: data,
-  }
-}
-
-// Paid slip checking services work the same way: send `slip.raw` (the QR text)
-// or the transRef, map their response into { amount, paidAt, receiver }.
-export function genericVerifier({ url, apiKey }) {
-  return async (slip) => {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ payload: slip.raw }),
-    })
-    if (res.status === 404) return null
-    if (!res.ok) throw new Error(`Verifier responded ${res.status}`)
-    const body = await res.json()
-    return {
-      amount: Number(body.amount),
-      paidAt: new Date(body.date),
-      receiver: { account: body.receiver?.account },
-      raw: body,
-    }
   }
 }

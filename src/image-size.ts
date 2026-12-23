@@ -1,3 +1,21 @@
+export type ImageFormat = 'png' | 'jpeg' | 'gif' | 'bmp' | 'webp' | 'avif' | 'heic'
+
+/** The image format according to the first bytes. File names and content types can lie. */
+export function sniffImage(bytes: Uint8Array): ImageFormat | undefined {
+  const ascii = (start: number, end: number) => String.fromCharCode(...bytes.subarray(start, end))
+  if (ascii(1, 4) === 'PNG') return 'png'
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'jpeg'
+  if (ascii(0, 4) === 'GIF8') return 'gif'
+  if (ascii(0, 2) === 'BM') return 'bmp'
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'webp'
+  if (ascii(4, 8) === 'ftyp') {
+    const brand = ascii(8, 12)
+    if (brand.startsWith('avi')) return 'avif'
+    if (/^(hei|hev|mif1)/.test(brand)) return 'heic'
+  }
+  return undefined
+}
+
 export interface ImageSize {
   type: 'png' | 'jpeg' | 'gif' | 'bmp' | 'webp'
   width: number
@@ -23,6 +41,9 @@ export function imageSize(bytes: Uint8Array): ImageSize | undefined {
       return { type: 'gif', width: v.getUint16(6, true), height: v.getUint16(8, true) }
     }
     if (ascii(0, 'BM')) {
+      if (v.getUint32(14, true) === 12) {
+        return { type: 'bmp', width: v.getUint16(18, true), height: v.getUint16(20, true) }
+      }
       // Height is negative for top-down bitmaps.
       const [width, height] = [v.getInt32(18, true), v.getInt32(22, true)]
       return { type: 'bmp', width: Math.abs(width), height: Math.abs(height) }
