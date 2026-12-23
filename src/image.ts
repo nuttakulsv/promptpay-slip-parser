@@ -22,14 +22,19 @@ export type ReadSlipResult =
 
 /** Find every QR code in an image. */
 export async function readQrCodes(input: ImageInput): Promise<QrCode[]> {
-  const results = await readBarcodes(input, {
-    formats: ['QRCode'],
-    tryHarder: true,
-    maxNumberOfSymbols: 8,
-  })
-  return results
-    .filter((r) => r.isValid && r.text)
-    .map((r) => ({ text: r.text, position: r.position }))
+  // The default binarizer copes with glare and blur, the global one with dark, noisy photos.
+  // See docs/robustness.md for what each pass is worth.
+  for (const binarizer of ['LocalAverage', 'GlobalHistogram'] as const) {
+    const results = await readBarcodes(input, {
+      formats: ['QRCode'],
+      tryHarder: true,
+      maxNumberOfSymbols: 8,
+      binarizer,
+    })
+    const codes = results.filter((r) => r.isValid && r.text)
+    if (codes.length) return codes.map((r) => ({ text: r.text, position: r.position }))
+  }
+  return []
 }
 
 // When nothing parses, report the failure that tells the user the most.
