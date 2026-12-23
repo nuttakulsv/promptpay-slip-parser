@@ -1,38 +1,48 @@
 import { slipKey, type Slip } from './slip.js'
 
+/** Who holds a slip. `id` is new for every claim, so an old release cannot undo a newer claim. */
+export interface ClaimOwner {
+  id: string
+  ref?: string
+}
+
 /**
  * Storage for claimed slips. `claim` must be atomic: when two requests claim the
  * same key at the same time, exactly one gets `true`.
  */
 export interface SlipStore {
-  claim(key: string, ttlSeconds: number, ref?: string): Promise<boolean>
-  /** With `ref`, only release the key if that ref holds it. */
-  release(key: string, ref?: string): Promise<void>
-  /** The `ref` that holds a key. Optional; needed to recognise a retry for the same order. */
-  holder?(key: string): Promise<string | undefined>
+  claim(key: string, ttlSeconds: number, owner: ClaimOwner): Promise<boolean>
+  /**
+   * Forget a key. With `claimId`, only if that claim still holds it, checked and deleted in one
+   * atomic step. Resolves to `false` when nothing was removed.
+   */
+  release(key: string, claimId?: string): Promise<boolean | void>
+  /** Who holds a key. Needed to recognise a retry for the same order. */
+  holder?(key: string): Promise<ClaimOwner | undefined>
 }
 
 /** In-process store. Fine for a single instance; use Redis or a database unique index otherwise. */
 export class MemoryStore implements SlipStore {
-  private readonly entries = new Map<string, { expiresAt: number; ref?: string }>()
+  private readonly entries = new Map<string, { expiresAt: number; owner: ClaimOwner }>()
   private claims = 0
 
-  async claim(key: string, ttlSeconds: number, ref?: string): Promise<boolean> {
+  async claim(key: string, ttlSeconds: number, owner: ClaimOwner): Promise<boolean> {
     const now = Date.now()
     if (++this.claims % 1000 === 0) this.sweep(now)
     const entry = this.entries.get(key)
     if (entry && entry.expiresAt > now) return false
-    this.entries.set(key, { expiresAt: now + ttlSeconds * 1000, ref })
+    this.entries.set(key, { expiresAt: now + ttlSeconds * 1000, owner })
     return true
   }
 
-  async release(key: string, ref?: string): Promise<void> {
-    if (ref === undefined || this.entries.get(key)?.ref === ref) this.entries.delete(key)
+  async release(key: string, claimId?: string): Promise<boolean> {
+    if (claimId !== undefined && this.entries.get(key)?.owner.id !== claimId) return false
+    return this.entries.delete(key)
   }
 
-  async holder(key: string): Promise<string | undefined> {
+  async holder(key: string): Promise<ClaimOwner | undefined> {
     const entry = this.entries.get(key)
-    return entry && entry.expiresAt > Date.now() ? entry.ref : undefined
+    return entry && entry.expiresAt > Date.now() ? entry.owner : undefined
   }
 
   get size(): number {
@@ -55,7 +65,14 @@ export interface SlipGuardOptions {
 }
 
 export type ClaimResult =
-  | { ok: true; key: string; /** The same `ref` claimed this slip before */ repeated?: true }
+  | {
+      ok: true
+      key: string
+      /** Pass this to `release` */
+      claimId: string
+      /** The same `ref` claimed this slip before */
+      repeated?: true
+    }
   | { ok: false; key: string; reason: 'duplicate'; /** The ref that used it */ usedBy?: string }
 
 export interface SlipGuard {
@@ -64,8 +81,11 @@ export interface SlipGuard {
    * and a retry for the same order succeeds with `repeated: true` instead of looking like fraud.
    */
   claim(slip: Slip, ref?: string): Promise<ClaimResult>
-  /** Undo a claim, e.g. when the bank check failed for a reason that is not the customer's fault. */
-  release(slip: Slip, ref?: string): Promise<void>
+  /**
+   * Undo a claim, e.g. when the bank check failed for a reason that is not the customer's fault.
+   * Pass the `claimId` you got, or a late release can undo a newer claim of the same slip.
+   */
+  release(slip: Slip, claimId?: string): Promise<void>
 }
 
 export function createSlipGuard({
@@ -76,14 +96,17 @@ export function createSlipGuard({
   return {
     async claim(slip, ref) {
       const key = prefix + slipKey(slip)
-      if (await store.claim(key, ttlSeconds, ref)) return { ok: true, key }
-      const usedBy = await store.holder?.(key)
-      return ref !== undefined && usedBy === ref
-        ? { ok: true, key, repeated: true }
-        : { ok: false, key, reason: 'duplicate', ...(usedBy !== undefined && { usedBy }) }
+      const claimId = globalThis.crypto.randomUUID()
+      if (await store.claim(key, ttlSeconds, { id: claimId, ref })) {
+        return { ok: true, key, claimId }
+      }
+      const holder = await store.holder?.(key)
+      return ref !== undefined && holder?.ref === ref
+        ? { ok: true, key, claimId: holder.id, repeated: true }
+        : { ok: false, key, reason: 'duplicate', ...(holder?.ref && { usedBy: holder.ref }) }
     },
-    async release(slip, ref) {
-      await store.release(prefix + slipKey(slip), ref)
+    async release(slip, claimId) {
+      await store.release(prefix + slipKey(slip), claimId)
     },
   }
 }

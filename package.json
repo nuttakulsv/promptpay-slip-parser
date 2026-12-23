@@ -1,18 +1,22 @@
 {
   "name": "promptpay-slip-parser",
   "version": "0.2.0",
-  "description": "Read Thai bank transfer slips and PromptPay QR codes: decode the slip QR from an image, check its CRC, identify the bank, and block reused slips.",
+  "description": "Check Thai bank transfer slips: read the QR from a photo, block reused slips and confirm the money with a slip checking service. PromptPay QR included.",
   "keywords": [
     "promptpay",
     "slip",
     "slip-verify",
+    "slip-verification",
+    "easyslip",
+    "slipok",
     "thai-qr",
     "qr-code",
     "emvco",
     "thailand",
     "bank",
     "truemoney",
-    "payment"
+    "payment",
+    "line-bot"
   ],
   "homepage": "https://github.com/nuttakulsv/promptpay-slip-parser#readme",
   "bugs": "https://github.com/nuttakulsv/promptpay-slip-parser/issues",
@@ -45,6 +49,26 @@
         "default": "./dist/image.cjs"
       }
     },
+    "./check": {
+      "import": {
+        "types": "./dist/check.d.ts",
+        "default": "./dist/check.js"
+      },
+      "require": {
+        "types": "./dist/check.d.cts",
+        "default": "./dist/check.cjs"
+      }
+    },
+    "./verifiers": {
+      "import": {
+        "types": "./dist/verifiers.d.ts",
+        "default": "./dist/verifiers.js"
+      },
+      "require": {
+        "types": "./dist/verifiers.d.cts",
+        "default": "./dist/verifiers.cjs"
+      }
+    },
     "./server": {
       "import": {
         "types": "./dist/server.d.ts",
@@ -67,7 +91,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=20.16"
   },
   "scripts": {
     "build": "tsup",
@@ -80,7 +104,8 @@
     "fixtures": "tsx scripts/make-fixtures.ts",
     "bench": "tsx benchmark/run.ts",
     "demo": "npm run build && tsx scripts/build-demo.ts && npx serve examples/browser",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+    "prepublishOnly": "npm run typecheck && npm test",
+    "prepare": "tsup"
   },
   "dependencies": {
     "zxing-wasm": "^3.1.4"
@@ -96,5 +121,13 @@
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "vitest": "^5.0.3"
+  },
+  "peerDependencies": {
+    "sharp": ">=0.33"
+  },
+  "peerDependenciesMeta": {
+    "sharp": {
+      "optional": true
+    }
   }
 }

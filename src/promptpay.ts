@@ -182,6 +182,28 @@ export function createPromptPay({ target, amount, type }: CreatePromptPayOptions
   return finish(encodeTlv([{ id: '00', value: AID.promptpay }, tag]), '29', amount)
 }
 
+export interface CreateTrueMoneyOptions {
+  /** Mobile number of the wallet that receives the money */
+  mobile: string
+  amount?: number
+  /** Shown to the payer in the TrueMoney app */
+  message?: string
+}
+
+/** Build a QR payload that pays into a TrueMoney Wallet. */
+export function createTrueMoney({ mobile, amount, message }: CreateTrueMoneyOptions): string {
+  const local = mobile.replace(/[\s-]/g, '').replace(/^(\+?66|0)/, '')
+  if (!/^\d{9}$/.test(local)) throw new RangeError(`"${mobile}" is not a Thai mobile number`)
+  const template = encodeTlv([
+    { id: '00', value: AID.promptpay },
+    { id: '03', value: `140000${local}` }, // e-wallet id: 14, padding, then the 10-digit number
+  ])
+  // A tag holds at most 99 characters, so 24 UTF-16 units of 4 hex digits.
+  if (message && message.length > 24) throw new RangeError('Message is limited to 24 characters')
+  const extra = message ? [{ id: '81', value: encodeUtf16Hex(message) }] : []
+  return finish(template, '29', amount, extra)
+}
+
 export interface CreateBillPaymentOptions {
   /** Tax ID + 2-digit suffix, 15 digits (some billers use 13) */
   billerId: string
@@ -248,6 +270,12 @@ function toRecipient(type: RecipientType, value: string): Recipient {
     return { type, value, wallet: 'truemoney', mobile: `0${value.slice(-9)}` }
   }
   return { type, value }
+}
+
+function encodeUtf16Hex(text: string): string {
+  return Array.from({ length: text.length }, (_, i) =>
+    text.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0'),
+  ).join('')
 }
 
 function decodeUtf16Hex(hex: string): string {

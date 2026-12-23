@@ -41,7 +41,10 @@ jobs:
           mkdir /tmp/app && cp promptpay-slip-parser-*.tgz /tmp/app/package.tgz
           cd /tmp/app && npm init -y && npm install ./package.tgz
           npx promptpay-slip-parser "$GITHUB_WORKSPACE/test/fixtures/bank-basic.png"
-          node -e "require('promptpay-slip-parser'); require('promptpay-slip-parser/image'); require('promptpay-slip-parser/server')"
+          for entry in '' /image /check /verifiers /server; do
+            node -e "require('promptpay-slip-parser$entry')"
+            node --input-type=module -e "await import('promptpay-slip-parser$entry')"
+          done
 
   docker:
     runs-on: ubuntu-latest

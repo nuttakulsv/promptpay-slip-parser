@@ -40,9 +40,22 @@ describe('examples/verifiers.js', () => {
 
   it('maps a KBank response', async () => {
     const fetchImpl = vi.fn(async () => Response.json({ statusCode: '0000', data }))
-    const verifier = kbankVerifier({ getToken: async () => 'token', fetchImpl })
+    const verifier = kbankVerifier({
+      getToken: async () => 'token',
+      notFoundCodes: ['404'],
+      fetchImpl,
+    })
     const transfer = await verifier(slip)
     expect(transfer.paidAt.toISOString()).toBe('2026-10-02T03:42:00.000Z')
     expect(transfer.receiver.account).toBe('xxx-x-x5678-x')
+  })
+
+  it('does not mistake a bank error for a missing transfer', async () => {
+    const verifier = (code: number) => {
+      vi.stubGlobal('fetch', async () => Response.json({ status: { code } }, { status: 400 }))
+      return scbVerifier({ apiKey: 'key', getToken: async () => 'token' })(slip)
+    }
+    expect(await verifier(1104)).toBeNull()
+    await expect(verifier(9100)).rejects.toThrow('9100')
   })
 })

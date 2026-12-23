@@ -1,12 +1,31 @@
 # Changelog
 
-## 0.2.0 - unreleased
+## 0.2.0 - 2026-12-23
 
-- `promptpay-slip-parser serve`: an HTTP service with `/v1/read`, `/v1/claim` and `/v1/release`, so any language can use the parser and the duplicate check. API key, upload and pixel limits, clean shutdown. Dockerfile included
-- `SqliteStore`: used slips in a file that survives restarts and can be shared by several processes (Node.js 22.13+)
-- `guard.claim(slip, ref)`: a retry for the same order returns `repeated: true` instead of `duplicate`; duplicates report `usedBy`
-- `readSlip` tries a second binarizer when it finds nothing, which rescues dark, noisy photos. Measured in [docs/robustness.md](docs/robustness.md)
-- Custom stores keep working. `SlipStore.claim` and `release` receive an optional `ref`, and `holder` is optional
+Added
+
+- `checkSlip`: read, block reuse, ask the provider and compare amount and receiver in one call
+- Adapters for EasySlip, Thunder, SlipOK, Checkslip and Slip2Go, and `firstAvailable` to fall back to a second one. Written from public documentation, not yet run against live accounts
+- `serve`: an HTTP service with `/v1/check`, `/v1/read`, `/v1/claim` and `/v1/release`. Dockerfile included
+- `SqliteStore`: used slips in a file that survives restarts (Node.js 22.13+)
+- The command line reads folders, finds slips that were sent twice and writes CSV
+- `parseBillBarcode`, `createBillBarcode`, `billBarcodeToPromptPay` and `createTrueMoney`
+- `readSlip` tries up to three passes, which rescues dark and noisy photos. Measured in [docs/robustness.md](docs/robustness.md)
+- WebP and AVIF in Node.js when `sharp` is installed
+
+Changed
+
+- `guard.claim(slip, ref)`: a retry for the same order returns `repeated: true` instead of `duplicate`, and duplicates report `usedBy`
+- `guard.release(slip, claimId)` undoes only that claim. A late release can no longer free a slip that another order has taken since
+- `SlipStore` methods receive the owner of a claim, so custom stores need a small update. See `examples/redis-store.js`
+- `matchesAccount` checks can use the PromptPay id and several accounts
+- 010 MUFG and 079 ANZ are marked as closed, and 065 Thanachart is known again for old slips
+- Needs Node.js 20.16
+
+Fixed
+
+- Node.js downloaded the WebAssembly file from a CDN on first use. It is now read from the installed package
+- WebP was documented for Node.js but never worked. It now says that `sharp` is needed
 
 ## 0.1.0 - 2026-10-02
 

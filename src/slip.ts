@@ -31,7 +31,13 @@ export interface TrueMoneySlip {
 export type Slip = BankSlip | TrueMoneySlip
 
 export type SlipErrorCode =
-  'EMPTY' | 'MALFORMED' | 'PROMPTPAY_QR' | 'NOT_A_SLIP' | 'CRC_MISMATCH' | 'NO_QR_FOUND'
+  | 'EMPTY'
+  | 'MALFORMED'
+  | 'PROMPTPAY_QR'
+  | 'NOT_A_SLIP'
+  | 'CRC_MISMATCH'
+  | 'NO_QR_FOUND'
+  | 'UNSUPPORTED_IMAGE'
 
 export type ParseSlipResult =
   { ok: true; slip: Slip } | { ok: false; code: SlipErrorCode; message: string; slip?: Slip }
@@ -91,6 +97,7 @@ export function parseSlip(text: string): ParseSlipResult {
     const country = tagValue(tags, '51')
     const bank = getBank(sendingBank)
     if (!bank) warnings.push(`Unknown bank code "${sendingBank}"`)
+    if (bank?.closed) warnings.push(`${bank.nameEn} closed in ${bank.closed.year}`)
     if (country !== 'TH') warnings.push(`Expected country "TH" in tag 51, got "${country ?? ''}"`)
     slip = { kind: 'bank', sendingBank, bank, transRef, country, crc, raw, warnings }
   } else if (tagValue(root, '00') === '01' && tagValue(root, '01') === '01') {

@@ -4,10 +4,16 @@ export interface Bank {
   abbr: string
   nameTh: string
   nameEn: string
+  /** Set when the code is no longer in use. Old slips still carry it. */
+  closed?: {
+    year: number
+    /** Code of the bank that took over the accounts */
+    mergedInto?: string
+  }
 }
 
 // Bank of Thailand institution codes, cross-checked against two published lists
-// (see docs/banks.md). Domestic banks first, then foreign branches.
+// (see docs/banks.md). Domestic banks, foreign banks, then closed ones.
 const list: Bank[] = [
   { code: '002', abbr: 'BBL', nameTh: 'ธนาคารกรุงเทพ', nameEn: 'Bangkok Bank' },
   { code: '004', abbr: 'KBANK', nameTh: 'ธนาคารกสิกรไทย', nameEn: 'Kasikornbank' },
@@ -47,7 +53,6 @@ const list: Bank[] = [
     nameTh: 'ธนาคารแลนด์ แอนด์ เฮ้าส์',
     nameEn: 'Land and Houses Bank',
   },
-  { code: '079', abbr: 'ANZ', nameTh: 'ธนาคารเอเอ็นแซด (ไทย)', nameEn: 'ANZ Bank (Thai)' },
   {
     code: '080',
     abbr: 'SMTB',
@@ -69,7 +74,6 @@ const list: Bank[] = [
     nameTh: 'ธนาคารโอเวอร์ซี-ไชนีส แบงกิ้ง คอร์ปอเรชั่น',
     nameEn: 'Oversea-Chinese Banking Corporation',
   },
-  { code: '010', abbr: 'MUFG', nameTh: 'ธนาคารเอ็ม ยู เอฟ จี', nameEn: 'MUFG Bank' },
   { code: '017', abbr: 'CITI', nameTh: 'ธนาคารซิตี้แบงก์', nameEn: 'Citibank' },
   {
     code: '018',
@@ -101,7 +105,34 @@ const list: Bank[] = [
   { code: '032', abbr: 'DB', nameTh: 'ธนาคารดอยซ์แบงก์', nameEn: 'Deutsche Bank' },
   { code: '039', abbr: 'MHCB', nameTh: 'ธนาคารมิซูโฮ', nameEn: 'Mizuho Bank' },
   { code: '045', abbr: 'BNPP', nameTh: 'ธนาคารบีเอ็นพี พารีบาส์', nameEn: 'BNP Paribas' },
-  { code: '052', abbr: 'BOC', nameTh: 'ธนาคารแห่งประเทศจีน', nameEn: 'Bank of China' },
+  {
+    code: '052',
+    abbr: 'BOC',
+    nameTh: 'ธนาคารแห่งประเทศจีน (ไทย)',
+    nameEn: 'Bank of China (Thai)',
+  },
+
+  {
+    code: '010',
+    abbr: 'MUFG',
+    nameTh: 'ธนาคารเอ็ม ยู เอฟ จี',
+    nameEn: 'MUFG Bank',
+    closed: { year: 2015, mergedInto: '025' },
+  },
+  {
+    code: '065',
+    abbr: 'TBANK',
+    nameTh: 'ธนาคารธนชาต',
+    nameEn: 'Thanachart Bank',
+    closed: { year: 2021, mergedInto: '011' },
+  },
+  {
+    code: '079',
+    abbr: 'ANZ',
+    nameTh: 'ธนาคารเอเอ็นแซด (ไทย)',
+    nameEn: 'ANZ Bank (Thai)',
+    closed: { year: 2022 },
+  },
 ]
 
 export const banks: ReadonlyMap<string, Bank> = new Map(list.map((b) => [b.code, b]))

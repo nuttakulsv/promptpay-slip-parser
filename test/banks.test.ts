@@ -19,6 +19,13 @@ describe('banks', () => {
     }
   })
 
+  it('keeps closed banks and says where the accounts went', () => {
+    for (const { closed } of banks.values()) {
+      if (closed?.mergedInto) expect(getBank(closed.mergedInto)?.closed).toBeUndefined()
+    }
+    expect(getBank('065')?.closed).toEqual({ year: 2021, mergedInto: '011' })
+  })
+
   it('accepts unpadded codes', () => {
     expect(getBank(14)?.abbr).toBe('SCB')
     expect(getBank('4')?.abbr).toBe('KBANK')

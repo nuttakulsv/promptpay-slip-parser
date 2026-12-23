@@ -1,16 +1,19 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { readSlip } from './image.js'
-import { imageSize } from './image-size.js'
+import { sniffImage } from './image-size.js'
+import { wasmFromPackage } from './node-only.js'
 import { createPromptPay, parsePromptPay, type PromptPayQr } from './promptpay.js'
-import { parseSlip, type ParseSlipResult, type Slip } from './slip.js'
+import { parseSlip, slipKey, type ParseSlipResult, type Slip } from './slip.js'
 
 const EXIT = { ok: 0, notFound: 1, usage: 2, crc: 3 } as const
 
 const HELP = `Usage:
   promptpay-slip-parser <image | payload | -> [--json]
+  promptpay-slip-parser <folder | image...> [--csv | --json]
   promptpay-slip-parser qr <mobile | id> [--amount <baht>] [-o file.png|file.svg]
   promptpay-slip-parser serve [--port 8080] [--host 127.0.0.1] [--db slips.db]
 
@@ -18,6 +21,9 @@ Read a slip:
   promptpay-slip-parser slip.jpg
   promptpay-slip-parser 004100060000010103014022000111222233344ABCD125102TH910417DF
   cat slip.png | promptpay-slip-parser -
+
+Read a folder and find slips that were sent twice:
+  promptpay-slip-parser slips/ --csv > slips.csv
 
 Make a PromptPay QR to receive money:
   promptpay-slip-parser qr 0812345678 --amount 150 -o qr.png
@@ -27,6 +33,7 @@ Run an HTTP service that any language can call:
 
 Options:
   --json         Print the result as JSON (same shape as readSlip / parseSlip)
+  --csv          Print one line per file, for a spreadsheet
   -a, --amount   Amount in baht for "qr"
   -o, --out      Write the QR image to a .png or .svg file
   --port, --host Where "serve" listens (default 127.0.0.1:8080)
@@ -34,7 +41,16 @@ Options:
   -h, --help     Show this help
   -v, --version  Show the version
 
-Exit codes: 0 slip OK, 1 no slip found, 2 usage or file error, 3 CRC mismatch`
+Settings for "serve" (environment):
+  SLIP_API_KEY       Callers must send it as "Authorization: Bearer <key>"
+  SLIP_PROVIDER      easyslip, thunder, slipok, checkslip or slip2go; turns on POST /v1/check
+  SLIP_PROVIDER_KEY  Your API key at that provider
+  SLIP_RECEIVER      Your account number or PromptPay id. Several: separate with commas
+  SLIP_BRANCH_ID     SlipOK only
+  SLIP_PROVIDER_URL  Slip2Go only, from your dashboard
+
+Exit codes: 0 slip OK, 1 no slip found, 2 usage or file error, 3 CRC mismatch
+For several files: 0 all readable and different, 1 otherwise`
 
 async function main(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -42,6 +58,7 @@ async function main(argv: string[]): Promise<number> {
     allowPositionals: true,
     options: {
       json: { type: 'boolean' },
+      csv: { type: 'boolean' },
       amount: { type: 'string', short: 'a' },
       out: { type: 'string', short: 'o' },
       port: { type: 'string' },
@@ -73,6 +90,9 @@ async function main(argv: string[]): Promise<number> {
     console.log(HELP)
     return EXIT.usage
   }
+  if (positionals.length > 1 || values.csv || (existsSync(input) && isDirectory(input))) {
+    return readMany(positionals, values.csv ? 'csv' : values.json ? 'json' : 'table')
+  }
   return read(input, values.json)
 }
 
@@ -91,7 +111,7 @@ async function read(input: string, json = false): Promise<number> {
     return EXIT.usage
   }
 
-  if (bytes && !imageSize(bytes)) {
+  if (bytes && !sniffImage(bytes)) {
     text = new TextDecoder().decode(bytes)
   }
 
@@ -107,6 +127,78 @@ async function read(input: string, json = false): Promise<number> {
   if (result.ok) return EXIT.ok
   return result.code === 'CRC_MISMATCH' ? EXIT.crc : EXIT.notFound
 }
+
+interface Row {
+  file: string
+  status: string
+  bank: string
+  ref: string
+  note: string
+}
+
+async function readMany(inputs: string[], format: 'csv' | 'json' | 'table'): Promise<number> {
+  const files: string[] = []
+  for (const input of inputs) {
+    if (!existsSync(input)) {
+      console.error(`No such file: ${input}`)
+      return EXIT.usage
+    }
+    if (!isDirectory(input)) files.push(input)
+    else {
+      const names = readdirSync(input).filter((f) =>
+        /\.(png|jpe?g|webp|gif|bmp|avif|heic)$/i.test(f),
+      )
+      files.push(...names.sort().map((f) => join(input, f)))
+    }
+  }
+
+  const rows: Row[] = []
+  const seen = new Map<string, string>()
+  for (const file of files) {
+    const result = await readSlip(await readFile(file))
+    const { slip } = result
+    const row: Row = {
+      file,
+      status: result.ok ? 'ok' : result.code.toLowerCase(),
+      bank: !slip ? '' : slip.kind === 'bank' ? (slip.bank?.abbr ?? slip.sendingBank) : 'TrueMoney',
+      ref: !slip ? '' : slip.kind === 'bank' ? slip.transRef : slip.transactionId,
+      note: '',
+    }
+    if (result.ok) {
+      const first = seen.get(slipKey(result.slip))
+      if (first) Object.assign(row, { status: 'duplicate', note: `same slip as ${first}` })
+      else seen.set(slipKey(result.slip), file)
+    }
+    rows.push(row)
+  }
+
+  if (format === 'json') console.log(JSON.stringify(rows, null, 2))
+  else if (format === 'csv') {
+    const lines = rows.map((r) => [r.file, r.status, r.bank, r.ref, r.note].map(csvCell).join(','))
+    // Excel needs the BOM to read Thai file names.
+    console.log('\uFEFF' + ['file,status,bank,trans_ref,note', ...lines].join('\r\n'))
+  } else {
+    const width = (k: keyof Row) => Math.max(...rows.map((r) => r[k].length), 0) + 2
+    const [f, s, b, t] = [width('file'), width('status'), width('bank'), width('ref')]
+    for (const r of rows) {
+      const line = r.file.padEnd(f) + r.status.padEnd(s) + r.bank.padEnd(b) + r.ref.padEnd(t)
+      console.log((line + r.note).trimEnd())
+    }
+    const ok = rows.filter((r) => r.status === 'ok').length
+    const duplicates = rows.filter((r) => r.status === 'duplicate').length
+    const rest = rows.length - ok - duplicates
+    console.log(`\n${rows.length} files: ${ok} ok, ${duplicates} duplicate, ${rest} not readable`)
+  }
+  return rows.length && rows.every((r) => r.status === 'ok') ? EXIT.ok : EXIT.notFound
+}
+
+/** Quotes, and an apostrophe so that a spreadsheet does not run a file name as a formula. */
+function csvCell(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
+}
+
+const isDirectory = (path: string) => statSync(path).isDirectory()
 
 function printHuman(result: ParseSlipResult & { codes?: unknown[] }, text?: string) {
   const count = result.codes?.length ?? 0
@@ -188,7 +280,9 @@ async function makeQr(target?: string, amountText?: string, out?: string, json =
     return EXIT.ok
   }
 
-  const { writeBarcode } = await import('zxing-wasm/writer')
+  const { prepareZXingModule, writeBarcode } = await import('zxing-wasm/writer')
+  const wasmBinary = wasmFromPackage('zxing-wasm/writer/zxing_writer.wasm')
+  if (wasmBinary) prepareZXingModule({ overrides: { wasmBinary } })
   if (out) {
     const svg = out.toLowerCase().endsWith('.svg')
     const qr = await writeBarcode(payload, { format: 'QRCode', scale: 10, options: 'ecLevel=M' })
@@ -215,14 +309,20 @@ async function serve(portText = '8080', host = '127.0.0.1', db = 'slips.db') {
     return EXIT.usage
   }
 
+  const verify = await providerFromEnv()
+  if (typeof verify === 'string') {
+    console.error(verify)
+    return EXIT.usage
+  }
+
   const store = await SqliteStore.open(db)
-  const server = createSlipServer({ store, apiKey, log: (line) => console.log(line) })
+  const server = createSlipServer({ store, apiKey, verify, log: (line) => console.log(line) })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
     server.listen(port, host, resolve)
   })
   const { port: actual } = server.address() as { port: number }
-  console.log(JSON.stringify({ msg: 'listening', host, port: actual, db }))
+  console.log(JSON.stringify({ msg: 'listening', host, port: actual, db, check: !!verify }))
 
   await new Promise<void>((resolve) => {
     process.once('SIGTERM', resolve)
@@ -231,6 +331,35 @@ async function serve(portText = '8080', host = '127.0.0.1', db = 'slips.db') {
   await new Promise((resolve) => server.close(resolve)) // finishes requests in flight
   store.close()
   return EXIT.ok
+}
+
+/** The slip provider from the environment, undefined when none is set, or what is wrong. */
+async function providerFromEnv() {
+  const { SLIP_PROVIDER, SLIP_PROVIDER_KEY: apiKey, SLIP_RECEIVER } = process.env
+  if (!SLIP_PROVIDER) return undefined
+  const receiverAccount = (SLIP_RECEIVER ?? '').split(',').filter((a) => /\d/.test(a))
+  if (!apiKey) return 'Set SLIP_PROVIDER_KEY to your API key at the provider.'
+  if (!receiverAccount.length) {
+    return 'Set SLIP_RECEIVER to your account number. Without it, a slip that paid someone else would pass.'
+  }
+  const { SLIP_BRANCH_ID: branchId, SLIP_PROVIDER_URL: baseUrl } = process.env
+  const v = await import('./verifiers.js')
+  switch (SLIP_PROVIDER.toLowerCase()) {
+    case 'easyslip':
+      return { receiverAccount, verifier: v.easySlip({ apiKey, baseUrl }) }
+    case 'thunder':
+      return { receiverAccount, verifier: v.thunder({ apiKey, baseUrl }) }
+    case 'checkslip':
+      return { receiverAccount, verifier: v.checkslip({ apiKey, baseUrl }) }
+    case 'slipok':
+      if (!branchId) return 'Set SLIP_BRANCH_ID for SlipOK.'
+      return { receiverAccount, verifier: v.slipOk({ apiKey, baseUrl, branchId }) }
+    case 'slip2go':
+      if (!baseUrl) return 'Set SLIP_PROVIDER_URL for Slip2Go, it is in your dashboard.'
+      return { receiverAccount, verifier: v.slip2go({ apiKey, baseUrl }) }
+    default:
+      return `Unknown SLIP_PROVIDER "${SLIP_PROVIDER}". Use easyslip, thunder, slipok, checkslip or slip2go.`
+  }
 }
 
 async function readStdin(): Promise<Uint8Array> {

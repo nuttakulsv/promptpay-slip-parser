@@ -6,9 +6,14 @@ export interface Transfer {
   /** Amount in baht */
   amount: number
   paidAt?: Date
-  sender?: { name?: string; account?: string }
+  sender?: { name?: string; account?: string; proxy?: string }
   /** `account` may be masked, e.g. "xxx-x-x1234-x" or "xxx-xxx-3333" */
-  receiver?: { name?: string; account?: string }
+  receiver?: {
+    name?: string
+    account?: string
+    /** PromptPay id the money was sent to, masked as well */
+    proxy?: string
+  }
   /** The provider's original response, kept for logging */
   raw?: unknown
 }
@@ -19,8 +24,8 @@ export type Verifier = (slip: Slip) => Promise<Transfer | null>
 export interface Expectations {
   /** Exact amount in baht */
   amount?: number
-  /** Your receiving account or PromptPay id; compared against the masked value from the provider */
-  receiverAccount?: string
+  /** Your receiving account or PromptPay id, or several. Compared with the masked value from the provider. */
+  receiverAccount?: string | string[]
   /** Reject transfers older than this */
   maxAgeMinutes?: number
   now?: Date
@@ -56,10 +61,11 @@ export function checkTransfer(transfer: Transfer, expect: Expectations): string[
   }
 
   if (expect.receiverAccount !== undefined) {
-    const masked = transfer.receiver?.account
-    if (!masked) problems.push('Provider did not return the receiver account')
-    else if (!matchesAccount(masked, expect.receiverAccount)) {
-      problems.push(`Receiver account ${masked} does not match ${expect.receiverAccount}`)
+    const mine = [expect.receiverAccount].flat()
+    const masked = [transfer.receiver?.account, transfer.receiver?.proxy].filter((a) => !!a)
+    if (!masked.length) problems.push('Provider did not return the receiver account')
+    else if (!masked.some((m) => mine.some((account) => matchesAccount(m!, account)))) {
+      problems.push(`Receiver account ${masked.join(' / ')} does not match ${mine.join(' or ')}`)
     }
   }
 

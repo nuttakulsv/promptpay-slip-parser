@@ -39,7 +39,8 @@ with a 180 px QR, then damaged as described. The generator is seeded, so the ima
 ${rows.join('\n')}
 
 - **One pass** is zxing-wasm with its default binarizer, which is all version 0.1 did.
-- **\`readSlip\`** tries a second binarizer when the first finds nothing.
+- **\`readSlip\`** tries again when a pass finds no slip: first with a global threshold and denoising, then on
+  softened pixels. The last pass needs a browser, or \`sharp\` in Node.js; it is installed here.
 - **Wrong answers** counts slips read with a different bank or reference. Those would be worse than no answer.
 
 These are synthetic images, not customer photos. Use the table to compare conditions and versions, not as a
