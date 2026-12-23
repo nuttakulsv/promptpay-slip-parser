@@ -242,10 +242,11 @@ function draw(image, codes) {
   }
 }
 
-async function handleBlob(blob) {
+async function handleBlob(source) {
   $card.replaceChildren(el('p', { className: 'message', textContent: t('reading') }))
   $result.hidden = false
   try {
+    const blob = await source
     const [image, result] = await Promise.all([createImageBitmap(blob), readSlip(blob)])
     render(result, image)
   } catch (err) {
@@ -278,26 +279,27 @@ for (const type of ['dragleave', 'drop']) {
 $drop.addEventListener('drop', (e) => {
   e.preventDefault()
   const file = e.dataTransfer?.files?.[0]
-  if (file) handleBlob(file)
+  if (file) void handleBlob(file)
 })
 
 document.addEventListener('paste', (e) => {
   const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'))
   if (file) {
     e.preventDefault()
-    handleBlob(file)
+    void handleBlob(file)
   }
 })
 
 const $payload = document.getElementById('payload')
 $payload.addEventListener('input', () => handleText($payload.value))
 
-async function loadSample(name) {
+async function fetchSample(name) {
   const res = await fetch(`./samples/${encodeURIComponent(name)}`)
-  if (res.ok) await handleBlob(await res.blob())
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return res.blob()
 }
 for (const b of document.querySelectorAll('[data-sample]')) {
-  b.addEventListener('click', () => loadSample(b.dataset.sample))
+  b.addEventListener('click', () => void handleBlob(fetchSample(b.dataset.sample)))
 }
 
 for (const b of document.querySelectorAll('[data-lang]')) {
@@ -312,4 +314,4 @@ for (const b of document.querySelectorAll('[data-lang]')) {
 
 applyLang()
 const sample = new URLSearchParams(location.hash.slice(1)).get('sample')
-if (sample) loadSample(sample)
+if (sample) void handleBlob(fetchSample(sample))

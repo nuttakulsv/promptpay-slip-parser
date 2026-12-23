@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
@@ -36,10 +36,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci && npm run build && npm pack
+      - run: npm ci --ignore-scripts && npm run build && npm pack
       - run: |
           mkdir /tmp/app && cp promptpay-slip-parser-*.tgz /tmp/app/package.tgz
-          cd /tmp/app && npm init -y && npm install ./package.tgz
+          cd /tmp/app && npm init -y && npm install --ignore-scripts ./package.tgz
           npx promptpay-slip-parser "$GITHUB_WORKSPACE/test/fixtures/bank-basic.png"
           for entry in '' /image /check /verifiers /server; do
             node -e "require('promptpay-slip-parser$entry')"

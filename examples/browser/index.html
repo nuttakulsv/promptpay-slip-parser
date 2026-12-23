@@ -365,9 +365,12 @@
       </div>
 
       <details class="paste">
-        <summary data-i18n="pasteToggle">มีข้อความจาก QR อยู่แล้ว? วางตรงนี้</summary>
+        <summary id="payload-label" data-i18n="pasteToggle">
+          มีข้อความจาก QR อยู่แล้ว? วางตรงนี้
+        </summary>
         <textarea
           id="payload"
+          aria-labelledby="payload-label"
           spellcheck="false"
           placeholder="0041000600000101030140220..."
         ></textarea>

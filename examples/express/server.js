@@ -6,6 +6,7 @@ import { SqliteStore } from 'promptpay-slip-parser/server'
 import { easySlip } from 'promptpay-slip-parser/verifiers'
 
 const app = express()
+app.disable('x-powered-by')
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } })
 
 // Used slips are kept in a file. With several machines, use a shared store (../redis-store.js).
