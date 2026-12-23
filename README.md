@@ -81,10 +81,10 @@ A code that is not on the [list](docs/banks.md) still parses, with a warning. Ne
 
 ```console
 $ npx github:nuttakulsv/promptpay-slip-parser slips/
-slips/monday-1.png   ok           KBANK      016275104552BTF04123
-slips/monday-2.png   ok           KTB        KTB2610021042000123
-slips/monday-3.png   duplicate    KBANK      016275104552BTF04123  same slip as slips/monday-1.png
-slips/poster.png     promptpay_qr
+slips/monday-1.png  ok            KBANK  016275104552BTF04123
+slips/monday-2.png  ok            KTB    KTB2610021042000123
+slips/monday-3.png  duplicate     KBANK  016275104552BTF04123  same slip as slips/monday-1.png
+slips/poster.png    promptpay_qr
 
 4 files: 2 ok, 1 duplicate, 1 not readable
 ```
