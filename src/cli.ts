@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { parseArgs } from 'node:util'
 import { readSlip } from './image.js'
+import { imageSize } from './image-size.js'
 import { createPromptPay, parsePromptPay, type PromptPayQr } from './promptpay.js'
 import { parseSlip, type ParseSlipResult, type Slip } from './slip.js'
 
@@ -11,6 +12,7 @@ const EXIT = { ok: 0, notFound: 1, usage: 2, crc: 3 } as const
 const HELP = `Usage:
   promptpay-slip-parser <image | payload | -> [--json]
   promptpay-slip-parser qr <mobile | id> [--amount <baht>] [-o file.png|file.svg]
+  promptpay-slip-parser serve [--port 8080] [--host 127.0.0.1] [--db slips.db]
 
 Read a slip:
   promptpay-slip-parser slip.jpg
@@ -20,10 +22,15 @@ Read a slip:
 Make a PromptPay QR to receive money:
   promptpay-slip-parser qr 0812345678 --amount 150 -o qr.png
 
+Run an HTTP service that any language can call:
+  SLIP_API_KEY=secret promptpay-slip-parser serve --db slips.db
+
 Options:
   --json         Print the result as JSON (same shape as readSlip / parseSlip)
   -a, --amount   Amount in baht for "qr"
   -o, --out      Write the QR image to a .png or .svg file
+  --port, --host Where "serve" listens (default 127.0.0.1:8080)
+  --db           File where "serve" remembers used slips (default slips.db)
   -h, --help     Show this help
   -v, --version  Show the version
 
@@ -37,6 +44,9 @@ async function main(argv: string[]): Promise<number> {
       json: { type: 'boolean' },
       amount: { type: 'string', short: 'a' },
       out: { type: 'string', short: 'o' },
+      port: { type: 'string' },
+      host: { type: 'string' },
+      db: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -55,6 +65,8 @@ async function main(argv: string[]): Promise<number> {
   if (positionals[0] === 'qr') {
     return makeQr(positionals[1], values.amount, values.out, values.json)
   }
+
+  if (positionals[0] === 'serve') return serve(values.port, values.host, values.db)
 
   const input = positionals[0] ?? (process.stdin.isTTY ? undefined : '-')
   if (!input) {
@@ -79,7 +91,7 @@ async function read(input: string, json = false): Promise<number> {
     return EXIT.usage
   }
 
-  if (bytes && !looksLikeImage(bytes)) {
+  if (bytes && !imageSize(bytes)) {
     text = new TextDecoder().decode(bytes)
   }
 
@@ -190,16 +202,35 @@ async function makeQr(target?: string, amountText?: string, out?: string, json =
   return EXIT.ok
 }
 
-function looksLikeImage(b: Uint8Array): boolean {
-  const ascii = (start: number, s: string) =>
-    [...s].every((ch, i) => b[start + i] === ch.charCodeAt(0))
-  return (
-    (b[0] === 0x89 && ascii(1, 'PNG')) ||
-    (b[0] === 0xff && b[1] === 0xd8) ||
-    ascii(0, 'GIF8') ||
-    ascii(0, 'BM') ||
-    (ascii(0, 'RIFF') && ascii(8, 'WEBP'))
-  )
+async function serve(portText = '8080', host = '127.0.0.1', db = 'slips.db') {
+  const { createSlipServer, SqliteStore } = await import('./server.js')
+  const port = Number(portText)
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    console.error(`Bad port: ${portText}`)
+    return EXIT.usage
+  }
+  const apiKey = process.env.SLIP_API_KEY
+  if (!apiKey && !['127.0.0.1', '::1', 'localhost'].includes(host)) {
+    console.error(`Set SLIP_API_KEY before listening on ${host}: other machines can reach it.`)
+    return EXIT.usage
+  }
+
+  const store = await SqliteStore.open(db)
+  const server = createSlipServer({ store, apiKey, log: (line) => console.log(line) })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(port, host, resolve)
+  })
+  const { port: actual } = server.address() as { port: number }
+  console.log(JSON.stringify({ msg: 'listening', host, port: actual, db }))
+
+  await new Promise<void>((resolve) => {
+    process.once('SIGTERM', resolve)
+    process.once('SIGINT', resolve)
+  })
+  await new Promise((resolve) => server.close(resolve)) // finishes requests in flight
+  store.close()
+  return EXIT.ok
 }
 
 async function readStdin(): Promise<Uint8Array> {
