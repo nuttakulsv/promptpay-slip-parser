@@ -5,7 +5,11 @@ RUN npm ci --ignore-scripts
 COPY tsconfig.json tsup.config.ts ./
 COPY src ./src
 # sharp is optional for the library. Here it adds WebP and the pass for dark photos.
-RUN npm run build && npm install --no-save --omit=dev --ignore-scripts sharp@0.35.5
+# Making it a normal dependency keeps the version from the lockfile.
+RUN npm run build \
+  && npm pkg set "dependencies.sharp=$(npm pkg get devDependencies.sharp | tr -d '"')" \
+  && npm pkg delete devDependencies.sharp \
+  && npm prune --omit=dev --ignore-scripts
 
 FROM node:24-alpine
 ENV NODE_ENV=production

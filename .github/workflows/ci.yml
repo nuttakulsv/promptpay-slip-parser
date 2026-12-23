@@ -63,5 +63,6 @@ jobs:
               --data-binary @test/fixtures/bank-basic.png "localhost:8080/v1/claim?ref=$1"
           }
           start && test "$(claim order-1)" = 200
+          docker exec slip node -e "require('sharp')"
           docker rm -f slip
           start && test "$(claim order-2)" = 409 && test "$(claim order-1)" = 200

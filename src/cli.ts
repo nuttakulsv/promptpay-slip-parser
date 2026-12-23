@@ -200,7 +200,7 @@ function csvCell(value: string): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
 }
 
-const isDirectory = (path: string) => statSync(path).isDirectory()
+const isDirectory = (path: string) => statSync(path).isDirectory() // NOSONAR: a CLI opens the path you type
 
 function printHuman(result: ParseSlipResult & { codes?: unknown[] }, text?: string) {
   const count = result.codes?.length ?? 0
