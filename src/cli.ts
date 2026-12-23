@@ -104,7 +104,7 @@ async function read(input: string, json = false): Promise<number> {
   if (input === '-') {
     bytes = await readStdin()
   } else if (existsSync(input)) {
-    bytes = await readFile(input)
+    bytes = await readFile(input) // NOSONAR: a CLI opens the path you type
   } else if (/^\d{4}/.test(input)) {
     text = input
   } else {
@@ -289,7 +289,7 @@ async function makeQr(target?: string, amountText?: string, out?: string, json =
     const svg = out.toLowerCase().endsWith('.svg')
     const qr = await writeBarcode(payload, { format: 'QRCode', scale: 10, options: 'ecLevel=M' })
     if (qr.error) throw new Error(qr.error)
-    await writeFile(out, svg ? qr.svg : new Uint8Array(await qr.image!.arrayBuffer()))
+    await writeFile(out, svg ? qr.svg : new Uint8Array(await qr.image!.arrayBuffer())) // NOSONAR: same for -o
     console.log(`${payload}\nSaved ${out}`)
   } else {
     const qr = await writeBarcode(payload, { format: 'QRCode', invert: true, options: 'ecLevel=M' })
