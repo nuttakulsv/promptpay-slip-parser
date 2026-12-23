@@ -1,10 +1,12 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { DatabaseSync } from 'node:sqlite'
-import { createSlipGuard, type SlipStore } from './guard.js'
+import { checkSlip, type ReceiverExpectation } from './check.js'
+import { createSlipGuard, type ClaimOwner, type SlipStore } from './guard.js'
 import { imageSize } from './image-size.js'
 import { readSlip } from './image.js'
 import { parseSlip } from './slip.js'
+import type { Expectations, Verifier } from './verify.js'
 
 /**
  * Used slips in a SQLite file, so they survive a restart. Several processes on one machine can
@@ -23,37 +25,39 @@ export class SqliteStore implements SlipStore {
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS used_slips (
-        key TEXT PRIMARY KEY, ref TEXT, claimed_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+        key TEXT PRIMARY KEY, claim_id TEXT NOT NULL, ref TEXT,
+        claimed_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
       ) STRICT;
     `)
     return new SqliteStore(db)
   }
 
-  async claim(key: string, ttlSeconds: number, ref?: string): Promise<boolean> {
+  async claim(key: string, ttlSeconds: number, { id, ref }: ClaimOwner): Promise<boolean> {
     const now = Date.now()
     // One statement, so two processes cannot both see the slip as unused.
     const { changes } = this.db
       .prepare(
-        `INSERT INTO used_slips (key, ref, claimed_at, expires_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT (key) DO UPDATE SET ref = excluded.ref, claimed_at = excluded.claimed_at,
-           expires_at = excluded.expires_at
+        `INSERT INTO used_slips (key, claim_id, ref, claimed_at, expires_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (key) DO UPDATE SET claim_id = excluded.claim_id, ref = excluded.ref,
+           claimed_at = excluded.claimed_at, expires_at = excluded.expires_at
          WHERE used_slips.expires_at <= excluded.claimed_at`,
       )
-      .run(key, ref ?? null, now, now + ttlSeconds * 1000)
+      .run(key, id, ref ?? null, now, now + ttlSeconds * 1000)
     return Number(changes) === 1
   }
 
-  async release(key: string, ref?: string): Promise<void> {
-    this.db
-      .prepare('DELETE FROM used_slips WHERE key = ?1 AND (?2 IS NULL OR ref = ?2)')
-      .run(key, ref ?? null)
+  async release(key: string, claimId?: string): Promise<boolean> {
+    const { changes } = this.db
+      .prepare('DELETE FROM used_slips WHERE key = ?1 AND (?2 IS NULL OR claim_id = ?2)')
+      .run(key, claimId ?? null)
+    return Number(changes) === 1
   }
 
-  async holder(key: string): Promise<string | undefined> {
+  async holder(key: string): Promise<ClaimOwner | undefined> {
     const row = this.db
-      .prepare('SELECT ref FROM used_slips WHERE key = ? AND expires_at > ?')
-      .get(key, Date.now())
-    return (row?.ref as string | null | undefined) ?? undefined
+      .prepare('SELECT claim_id, ref FROM used_slips WHERE key = ? AND expires_at > ?')
+      .get(key, Date.now()) as { claim_id: string; ref: string | null } | undefined
+    return row && { id: row.claim_id, ref: row.ref ?? undefined }
   }
 
   close(): void {
@@ -62,9 +66,12 @@ export class SqliteStore implements SlipStore {
 }
 
 export interface SlipServerOptions {
-  store: SlipStore
+  /** Must check the claim id on release and know the holder, like `SqliteStore` does. */
+  store: SlipStore & Required<Pick<SlipStore, 'holder'>>
   /** Require `Authorization: Bearer <apiKey>` on everything except /health. */
   apiKey?: string
+  /** Turns on `POST /v1/check`, which asks the provider and compares amount and receiver. */
+  verify?: { verifier: Verifier; maxAgeMinutes?: number } & ReceiverExpectation & Expectations
   /** Largest upload. Default 10 MB. */
   maxBytes?: number
   /** Largest image in pixels, checked before decoding. Default 50 million. */
@@ -86,19 +93,21 @@ class HttpError extends Error {
 }
 
 /**
- * HTTP API around the parser and the duplicate check. The caller still has to confirm the
- * transfer with the bank.
+ * HTTP API around the parser, the duplicate check and, with `verify`, a slip provider.
  *
  * ponytail: decoding runs on the event loop, one image at a time. When that is too slow, start
  * more processes on the same --db file.
  */
 export function createSlipServer(options: SlipServerOptions): Server {
   const { store, apiKey, log, maxBytes = 10 * 1024 * 1024, maxPixels = 50_000_000 } = options
-  const guard = createSlipGuard({ store, ttlSeconds: options.ttlSeconds ?? 10 * 365 * 86_400 })
+  const guard = createSlipGuard({ store, ttlSeconds: options.ttlSeconds })
 
-  async function read(req: IncomingMessage) {
+  /** The QR text, or image bytes that are safe to decode. */
+  async function input(req: IncomingMessage): Promise<string | Buffer> {
     const body = await readBody(req, maxBytes)
-    if (req.headers['content-type']?.startsWith('text/plain')) return parseSlip(body.toString())
+    if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() === 'text/plain') {
+      return body.toString()
+    }
     const size = imageSize(body)
     if (!size) {
       throw new HttpError(
@@ -110,7 +119,13 @@ export function createSlipServer(options: SlipServerOptions): Server {
     if (size.width * size.height > maxPixels) {
       throw new HttpError(413, 'IMAGE_TOO_LARGE', `Image is ${size.width}x${size.height} pixels`)
     }
-    const { codes: _codes, ...result } = await readSlip(body)
+    return body
+  }
+
+  async function read(req: IncomingMessage) {
+    const slip = await input(req)
+    if (typeof slip === 'string') return parseSlip(slip)
+    const { codes: _codes, ...result } = await readSlip(slip)
     return result
   }
 
@@ -131,8 +146,8 @@ export function createSlipServer(options: SlipServerOptions): Server {
       if (!result.ok) return [422, result]
       const claim = await guard.claim(result.slip, ref)
       if (claim.ok) {
-        const { key, repeated = false } = claim
-        return [200, { ok: true, key, ref, repeated, slip: result.slip }]
+        const { key, claimId, repeated = false } = claim
+        return [200, { ok: true, key, claimId, ref, repeated, slip: result.slip }]
       }
       return [
         409,
@@ -145,11 +160,33 @@ export function createSlipServer(options: SlipServerOptions): Server {
         },
       ]
     }
+    if (path === 'POST /v1/check') {
+      if (!options.verify) {
+        throw new HttpError(
+          501,
+          'NO_VERIFIER',
+          'Start the service with a slip provider to use this',
+        )
+      }
+      const { verifier, ...expect } = options.verify
+      const [ref, amount] = [requiredParam(url, 'ref'), Number(requiredParam(url, 'amount'))]
+      if (!(amount > 0))
+        throw new HttpError(400, 'BAD_REQUEST', 'amount must be baht, like 1250.50')
+      const slip = await input(req)
+      const result = await checkSlip(slip, { ref, guard, verifier, expect: { ...expect, amount } })
+      if (result.status !== 'pending') {
+        if (!('transfer' in result)) return [CHECK_STATUS[result.status], result]
+        // `raw` is for logs, has whatever the provider sent and may not even be JSON.
+        const { raw: _raw, ...transfer } = result.transfer
+        return [CHECK_STATUS[result.status], { ...result, transfer }]
+      }
+      log?.(JSON.stringify({ msg: 'verifier', error: String(result.error) }))
+      return [503, { status: 'pending', slip: result.slip }]
+    }
     if (path === 'POST /v1/release') {
-      const [key, ref] = [requiredParam(url, 'key'), requiredParam(url, 'ref')]
-      await store.release(key, ref)
-      if ((await store.holder?.(key)) !== undefined) {
-        throw new HttpError(409, 'NOT_YOUR_CLAIM', 'Another ref holds this slip')
+      const [key, claimId] = [requiredParam(url, 'key'), requiredParam(url, 'claimId')]
+      if ((await store.release(key, claimId)) === false && (await store.holder(key))) {
+        throw new HttpError(409, 'NOT_YOUR_CLAIM', 'A different claim holds this slip')
       }
       return [204]
     }
@@ -177,12 +214,21 @@ export function createSlipServer(options: SlipServerOptions): Server {
     }
     send(req, res, status, body)
     const ms = Math.round(performance.now() - started)
-    const code = (body as { code?: string } | undefined)?.code
-    log?.(JSON.stringify({ msg: 'request', method: req.method, path, status, code, ms }))
+    const { code, status: outcome } = (body ?? {}) as { code?: string; status?: string }
+    log?.(JSON.stringify({ msg: 'request', method: req.method, path, status, code, outcome, ms }))
   })
   server.requestTimeout = 30_000
   return server
 }
+
+const CHECK_STATUS = {
+  paid: 200,
+  unverified: 200,
+  duplicate: 409,
+  not_found: 422,
+  mismatch: 422,
+  unreadable: 422,
+} as const
 
 function send(req: IncomingMessage, res: ServerResponse, status: number, body: unknown) {
   // Part of an upload may still be on the wire; do not reuse the connection for it.

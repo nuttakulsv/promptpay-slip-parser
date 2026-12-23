@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { Transfer } from '../src/index.js'
 import { createSlipServer, SqliteStore, type SlipServerOptions } from '../src/server.js'
 
 const hasSqlite = await import('node:sqlite').then(
@@ -102,12 +103,61 @@ describe.runIf(hasSqlite)('slip server', () => {
   it('releases a claim only for the order that holds it', async () => {
     const { post } = await start()
     const slip = image('bank-basic.png')
-    const key = encodeURIComponent((await post('/v1/claim?ref=a', slip)).body.key)
-    expect((await post(`/v1/release?key=${key}&ref=b`)).status).toBe(409)
+    const { key, claimId } = (await post('/v1/claim?ref=a', slip)).body
+    const release = (id: string) =>
+      post(`/v1/release?key=${encodeURIComponent(key)}&claimId=${id}`).then((r) => r.status)
+    expect(await release('someone-else')).toBe(409)
     expect((await post('/v1/claim?ref=b', slip)).status).toBe(409)
-    expect((await post(`/v1/release?key=${key}&ref=a`)).status).toBe(204)
-    expect((await post(`/v1/release?key=${key}&ref=a`)).status).toBe(204)
-    expect((await post('/v1/claim?ref=b', slip)).status).toBe(200)
+    expect(await release(claimId)).toBe(204)
+    expect(await release(claimId)).toBe(204)
+    expect((await post('/v1/claim?ref=a', slip)).status).toBe(200)
+    // The first release arrives once more, late. It must not undo the new claim.
+    expect(await release(claimId)).toBe(409)
+    expect((await post('/v1/claim?ref=b', slip)).status).toBe(409)
+  })
+
+  it('checks a slip with the provider in one request', async () => {
+    const receiverAccount = '123-4-55678-9'
+    let answer = async (): Promise<Transfer | null> => ({
+      transRef: '016275104552BTF04123',
+      amount: 1250,
+      receiver: { account: 'xxx-x-x5678-x' },
+      raw: { id: 1n }, // JSON.stringify would throw on this
+    })
+    const { post, lines } = await start({ verify: { verifier: () => answer(), receiverAccount } })
+    const slip = image('bank-basic.png')
+    expect(await post('/v1/check?ref=a&amount=999', slip)).toMatchObject({
+      status: 422,
+      body: { status: 'mismatch' },
+    })
+    expect(await post('/v1/check?ref=a&amount=1250', slip)).toMatchObject({
+      status: 200,
+      body: { status: 'paid' },
+    })
+    expect(await post('/v1/check?ref=b&amount=1250', slip)).toMatchObject({
+      status: 409,
+      body: { status: 'duplicate', usedBy: 'a' },
+    })
+    expect((await post('/v1/check?ref=a', slip)).status).toBe(400)
+    expect((await post('/v1/check?ref=a&amount=x', slip)).status).toBe(400)
+
+    answer = async () => {
+      throw new Error('provider is down')
+    }
+    const pending = await post('/v1/check?ref=c&amount=5', image('bank-small-qr.jpg'))
+    expect(pending).toMatchObject({ status: 503, body: { status: 'pending' } })
+    expect(JSON.stringify(pending.body)).not.toContain('provider is down')
+    expect(lines.join('\n')).toContain('provider is down')
+  })
+
+  it('has no /v1/check without a provider, and will not start with half a configuration', async () => {
+    const { post } = await start()
+    expect((await post('/v1/check?ref=a&amount=1', image('bank-basic.png'))).status).toBe(501)
+    const args = ['--import', 'tsx', 'src/cli.ts', 'serve', '--port', '0', '--db', tempDb()]
+    const env = { ...process.env, SLIP_PROVIDER: 'easyslip', SLIP_PROVIDER_KEY: 'k' }
+    const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'ignore', 'pipe'] })
+    const [message] = (await once(child.stderr, 'data')) as [Buffer]
+    expect(message.toString()).toContain('SLIP_RECEIVER')
   })
 
   it('requires the API key everywhere except /health', async () => {
@@ -194,10 +244,10 @@ describe.runIf(hasSqlite)('SqliteStore', () => {
   it('lets an expired claim be taken again', async () => {
     const store = await SqliteStore.open(':memory:')
     cleanups.push(() => store.close())
-    expect(await store.claim('k', -1, 'a')).toBe(true)
+    expect(await store.claim('k', -1, { id: '1' })).toBe(true)
     expect(await store.holder('k')).toBeUndefined()
-    expect(await store.claim('k', 60, 'b')).toBe(true)
-    expect(await store.claim('k', 60, 'c')).toBe(false)
-    expect(await store.holder('k')).toBe('b')
+    expect(await store.claim('k', 60, { id: '2', ref: 'b' })).toBe(true)
+    expect(await store.claim('k', 60, { id: '3' })).toBe(false)
+    expect(await store.holder('k')).toEqual({ id: '2', ref: 'b' })
   })
 })

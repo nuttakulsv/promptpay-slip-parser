@@ -1,6 +1,11 @@
 import { readFile } from 'node:fs/promises'
+import QRCode from 'qrcode'
+import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
+import { corpus } from '../benchmark/corpus.js'
+import { banks, createPromptPay } from '../src/index.js'
 import { readQrCodes, readSlip } from '../src/image.js'
+import { bankSlipPayload } from './helpers/payloads.js'
 
 interface Fixture {
   file: string
@@ -39,6 +44,13 @@ describe('readSlip on fixture images', () => {
   })
 })
 
+describe('every bank in the list', () => {
+  it.each([...banks.values()].map((b) => [b.abbr, b] as const))('%s', async (_abbr, bank) => {
+    const image = await QRCode.toBuffer(bankSlipPayload(bank.code, `REF${bank.code}20261002`))
+    expect(await readSlip(image)).toMatchObject({ ok: true, slip: { bank } })
+  })
+})
+
 describe('input types', () => {
   const file = new URL('bank-basic.png', dir)
 
@@ -65,6 +77,42 @@ describe('input types', () => {
       expect(c.position.topLeft.x).toBeGreaterThan(0)
       expect(c.position.bottomRight.y).toBeGreaterThan(c.position.topLeft.y)
     }
+  })
+
+  it('reads WebP and AVIF through sharp', async () => {
+    const png = sharp(await readFile(file))
+    for (const image of [
+      await png.clone().webp().toBuffer(),
+      await png.clone().webp({ lossless: true }).toBuffer(),
+      await png.clone().avif().toBuffer(),
+    ]) {
+      expect((await readSlip(image)).ok).toBe(true)
+    }
+  })
+
+  it('names the format when nothing here can decode it', async () => {
+    const heic = Buffer.from('\0\0\0\x18ftypheic\0\0\0\0mif1heic', 'latin1')
+    expect(await readSlip(heic)).toMatchObject({ ok: false, code: 'UNSUPPORTED_IMAGE' })
+    await expect(readQrCodes(heic)).rejects.toThrow('HEIC')
+  })
+
+  it('does not lose a dark slip because a clear payment QR is next to it', async () => {
+    const paymentQr = await QRCode.toBuffer(createPromptPay({ target: '0812223333' }), {
+      width: 200,
+    })
+    const readable = { alone: 0, together: 0 }
+    for await (const s of corpus(12)) {
+      if (s.condition !== 'dark-noisy') continue
+      if (!(await readSlip(s.image)).ok) continue
+      const both = await sharp(s.image)
+        .composite([{ input: paymentQr, left: 60, top: 900 }])
+        .png()
+        .toBuffer()
+      readable.alone++
+      if ((await readSlip(both)).ok) readable.together++
+    }
+    expect(readable.alone).toBe(12)
+    expect(readable.together).toBe(readable.alone)
   })
 
   it('reports NO_QR_FOUND for something that is not an image', async () => {

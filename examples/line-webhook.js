@@ -7,14 +7,23 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
-import { createSlipGuard } from 'promptpay-slip-parser'
-import { readSlip } from 'promptpay-slip-parser/image'
+import { checkSlip } from 'promptpay-slip-parser/check'
 
 const secret = process.env.LINE_CHANNEL_SECRET
 const token = process.env.LINE_CHANNEL_ACCESS_TOKEN
 if (!secret || !token) throw new Error('Set LINE_CHANNEL_SECRET and LINE_CHANNEL_ACCESS_TOKEN')
 
-const guard = createSlipGuard()
+const REPLY = {
+  paid: 'ได้รับยอดโอนเรียบร้อยแล้วครับ',
+  unverified: 'ได้รับสลิปแล้ว กำลังตรวจสอบยอดเงินครับ',
+  pending: 'ได้รับสลิปแล้ว ระบบธนาคารตอบช้า จะแจ้งผลอีกครั้งครับ',
+  duplicate: 'สลิปนี้เคยใช้แจ้งชำระแล้วครับ',
+  not_found: 'ยังไม่พบรายการโอนนี้ รบกวนรอสักครู่แล้วส่งใหม่อีกครั้งครับ',
+  mismatch: 'ยอดเงินหรือบัญชีผู้รับไม่ตรงกับออเดอร์ รบกวนตรวจสอบอีกครั้งครับ',
+  unreadable: 'สลิปนี้อ่านไม่ได้หรือข้อมูลไม่ถูกต้อง รบกวนตรวจสอบอีกครั้งครับ',
+  NO_QR_FOUND: 'ไม่พบ QR บนสลิป รบกวนส่งรูปสลิปเต็มใบอีกครั้งครับ',
+  PROMPTPAY_QR: 'รูปนี้เป็น QR สำหรับจ่ายเงิน รบกวนส่งรูปสลิปหลังโอนครับ',
+}
 
 createServer(async (req, res) => {
   if (req.method !== 'POST' || req.url !== '/webhook') return res.writeHead(404).end()
@@ -37,20 +46,12 @@ async function handleImage(event) {
   const image = await fetch(`https://api-data.line.me/v2/bot/message/${event.message.id}/content`, {
     headers: { authorization: `Bearer ${token}` },
   })
-  const result = await readSlip(new Uint8Array(await image.arrayBuffer()))
-
-  let text
-  if (!result.ok) {
-    text =
-      result.code === 'NO_QR_FOUND'
-        ? 'ไม่พบ QR บนสลิป รบกวนส่งรูปสลิปเต็มใบอีกครั้งครับ'
-        : 'สลิปนี้อ่านไม่ได้หรือข้อมูลไม่ถูกต้อง รบกวนตรวจสอบอีกครั้งครับ'
-  } else if (!(await guard.claim(result.slip)).ok) {
-    text = 'สลิปนี้เคยใช้แจ้งชำระแล้วครับ'
-  } else {
-    // Verify with your bank here before confirming the order (see verifiers.js).
-    text = 'ได้รับสลิปแล้ว กำลังตรวจสอบยอดเงินครับ'
-  }
+  // The message id stands in for an order id. Add a verifier and what you expect to get "paid":
+  // { verifier: slipOk({ apiKey, branchId }), expect: { amount, receiverAccount } }
+  const result = await checkSlip(new Uint8Array(await image.arrayBuffer()), {
+    ref: event.message.id,
+  })
+  const text = REPLY[result.code] ?? REPLY[result.status]
 
   await fetch('https://api.line.me/v2/bot/message/reply', {
     method: 'POST',

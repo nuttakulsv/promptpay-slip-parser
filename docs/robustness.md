@@ -10,14 +10,15 @@ with a 180 px QR, then damaged as described. The generator is seeded, so the ima
 | thumbnail   | resized to 360 px, JPEG q70: about 2 px per module   |     100% |       100% |             0 |
 | tiny        | resized to 270 px, JPEG q80: about 1.5 px per module |     100% |       100% |             0 |
 | blur        | out of focus, Gaussian sigma 2.2 to 3                |      98% |        98% |             0 |
-| dark-noisy  | dim room: 35% brightness, low contrast, sensor noise |      68% |        83% |             0 |
+| dark-noisy  | dim room: 35% brightness, low contrast, sensor noise |      68% |       100% |             0 |
 | tilted      | photo rotated by up to 40 degrees, slightly soft     |     100% |       100% |             0 |
 | skewed      | phone held at an angle (affine shear and squeeze)    |      80% |        80% |             0 |
 | glare       | light reflected across the QR                        |     100% |       100% |             0 |
 | dark-mode   | colours inverted by a dark theme                     |     100% |       100% |             0 |
 
 - **One pass** is zxing-wasm with its default binarizer, which is all version 0.1 did.
-- **`readSlip`** tries a second binarizer when the first finds nothing.
+- **`readSlip`** tries again when a pass finds no slip: first with a global threshold and denoising, then on
+  softened pixels. The last pass needs a browser, or `sharp` in Node.js; it is installed here.
 - **Wrong answers** counts slips read with a different bank or reference. Those would be worse than no answer.
 
 These are synthetic images, not customer photos. Use the table to compare conditions and versions, not as a

@@ -15,7 +15,7 @@ afterEach(() => {
 describe('createSlipGuard', () => {
   it('blocks the second use of the same slip', async () => {
     const guard = createSlipGuard()
-    expect(await guard.claim(slip('A1'))).toEqual({ ok: true, key: 'slip:bank:004:A1' })
+    expect(await guard.claim(slip('A1'))).toMatchObject({ ok: true, key: 'slip:bank:004:A1' })
     expect(await guard.claim(slip('A1'))).toEqual({
       ok: false,
       key: 'slip:bank:004:A1',
@@ -47,7 +47,7 @@ describe('createSlipGuard', () => {
     expect((await guard.claim(slip('T1'))).ok).toBe(true)
 
     vi.advanceTimersByTime(61_000)
-    for (let i = 0; i < 1000; i++) await store.claim(`k${i}`, 1)
+    for (let i = 0; i < 1000; i++) await store.claim(`k${i}`, 1, { id: String(i) })
     expect(store.size).toBeLessThanOrEqual(1000)
   })
 
