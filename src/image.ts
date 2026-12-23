@@ -41,6 +41,11 @@ const PASSES: ((input: ImageInput) => Promise<QrCode[]>)[] = [
     const pixels = await toPixels(input)
     return pixels ? scan(soften(pixels), { binarizer: 'LocalAverage' }) : []
   },
+  // Copes with a phone held at an angle. ZXing only loses QR codes that lean one way, so lean them back.
+  async (input) => {
+    const pixels = await toPixels(input)
+    return pixels ? unlean(await scan(lean(pixels), {}), pixels) : []
+  },
 ]
 
 /** Find every QR code in an image. Throws `UnsupportedImageError` when the format cannot be read. */
@@ -213,6 +218,33 @@ function soften({ data, width, height }: ImageData): ImageData {
     }
   }
   return imageData(out, width, height)
+}
+
+const leanBy = (y: number, height: number) => Math.round((height - 1 - y) / 4)
+
+/** Shift every row sideways, so that squares seen at an angle come closer to square again. */
+function lean({ data, width, height }: ImageData): ImageData {
+  const wide = width + Math.ceil(height / 4)
+  const out = new Uint8ClampedArray(wide * height * 4).fill(255)
+  for (let y = 0; y < height; y++) {
+    const row = data.subarray(y * width * 4, (y + 1) * width * 4)
+    out.set(row, (y * wide + leanBy(y, height)) * 4)
+  }
+  return imageData(out, wide, height)
+}
+
+/** Positions found in a leaned picture, moved back to where they are in the original. */
+function unlean(codes: QrCode[], { height }: ImageData): QrCode[] {
+  const back = ({ x, y }: Position['topLeft']) => ({ x: x - leanBy(y, height), y })
+  return codes.map(({ text, position: p }) => ({
+    text,
+    position: {
+      topLeft: back(p.topLeft),
+      topRight: back(p.topRight),
+      bottomRight: back(p.bottomRight),
+      bottomLeft: back(p.bottomLeft),
+    },
+  }))
 }
 
 // Node.js has no ImageData; ZXing only needs these fields.

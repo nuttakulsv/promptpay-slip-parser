@@ -1,6 +1,6 @@
 {
   "name": "promptpay-slip-parser",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Check Thai bank transfer slips: read the QR from a photo, block reused slips and confirm the money with a slip checking service. PromptPay QR included.",
   "keywords": [
     "promptpay",
@@ -108,7 +108,7 @@
     "prepare": "tsup"
   },
   "dependencies": {
-    "zxing-wasm": "^3.1.4"
+    "zxing-wasm": "^3.1.9"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

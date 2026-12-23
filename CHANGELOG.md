@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 - 2026-12-23
+
+- `readSlip` reads photos taken at an angle: one more pass leans the picture back before looking for the QR. Needs a browser, or `sharp` in Node.js
+- zxing-wasm 3.1.9, which reads more dark photos on its own, also without `sharp`
+- The benchmark now skews pictures to every side. Before, they all leaned the same way
+
 ## 0.2.0 - 2026-12-23
 
 Added

@@ -56,8 +56,8 @@ check for free, and the status is `unverified` instead of `paid`.
 
 ## What you get
 
-- **Reads real-world pictures.** Photos, chat screenshots, two QR codes on one slip, dark mode. On 600
-  synthetic slips, damaged in nine ways, [none was read wrong](docs/robustness.md); the weakest case is a phone held at a steep angle, 80%.
+- **Reads real-world pictures.** Photos, chat screenshots, two QR codes on one slip, dark mode. In the
+  [synthetic benchmark](docs/robustness.md), 600 slips damaged in nine ways, 599 were read and none was read wrong. Real photos will be harder.
 - **One slip, one order.** Fifty requests with the same slip at the same moment: one wins. A customer who retries
   the same order is not called a cheat.
 - **An outage is not a fraud.** If the provider is down, out of credit or too early, the answer is `pending`, never
