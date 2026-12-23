@@ -90,7 +90,7 @@ describe('checkSlip', () => {
 
   it('stays paid when a slower check of the same order gives the slip back', async () => {
     const guard = createSlipGuard()
-    let answer = (_: null) => {}
+    let answer: (transfer: null) => void = () => {}
     const slow = checkSlip(text, {
       ref: 'a',
       guard,
