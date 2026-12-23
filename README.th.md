@@ -43,7 +43,7 @@ const result = await checkSlip(imageBytes, {
   expect: { amount: 1250, receiverAccount: '123-4-56789-0' },
 })
 
-if (result.status === 'paid') shipOrder()
+if (result.status === 'paid') await markPaid('order-41') // เรียกซ้ำได้โดยไม่ส่งของสองรอบ
 ```
 
 ยังไม่มีบัญชีกับผู้ให้บริการ ไม่ต้องใส่ `verifier` กับ `expect` ก็ได้ ยังรู้ธนาคาร เลขอ้างอิง และกันสลิปซ้ำได้ฟรี

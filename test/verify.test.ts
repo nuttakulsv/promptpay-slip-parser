@@ -61,6 +61,23 @@ describe('checkTransfer', () => {
     expect(checkTransfer({ amount: 1 }, { receiverAccount: '1', maxAgeMinutes: 1 })).toHaveLength(2)
   })
 
+  it('compares accounts with accounts and PromptPay ids with PromptPay ids', () => {
+    const paidTo = (receiver: object) => ({ amount: 1, receiver })
+    const ok = (receiver: object, expect: object) => !checkTransfer(paidTo(receiver), expect).length
+    const mine = { receiverAccount: '123-4-55678-9', receiverPromptPay: '081-222-3333' }
+
+    expect(ok({ account: 'xxx-x-x5678-x' }, mine)).toBe(true)
+    expect(ok({ proxy: 'xxx-xxx-3333' }, mine)).toBe(true)
+    // A stranger whose mobile number ends like our account, and the other way round
+    expect(ok({ proxy: 'xxx-xxx-6789' }, mine)).toBe(false)
+    expect(ok({ account: 'xxxxxx3333' }, mine)).toBe(false)
+    // The account decides when both are there
+    expect(ok({ account: 'xxx-x-x9999-x', proxy: 'xxx-xxx-3333' }, mine)).toBe(false)
+    // A mobile number is not the end of a tax id
+    expect(ok({ proxy: 'xxx-xxx-3333' }, { receiverPromptPay: '1101222223333' })).toBe(false)
+    expect(ok({ account: 'xxx-x-xxxxx-9' }, mine)).toBe(false)
+  })
+
   it('rejects transfers dated in the future', () => {
     const future = { amount: 1, paidAt: new Date(now.getTime() + 60 * 60_000) }
     expect(checkTransfer(future, { maxAgeMinutes: 10, now })).toEqual([

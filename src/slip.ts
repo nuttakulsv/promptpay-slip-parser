@@ -1,5 +1,13 @@
 import { getBank, type Bank } from './banks.js'
-import { checkCrc, decodeTemplate, decodeTlv, tagValue, TlvError, type CrcCheck } from './tlv.js'
+import {
+  checkCrc,
+  decodeTemplate,
+  decodeTlv,
+  tagValue,
+  TlvError,
+  type CrcCheck,
+  type TlvTag,
+} from './tlv.js'
 
 export interface BankSlip {
   kind: 'bank'
@@ -79,6 +87,11 @@ export function parseSlip(text: string): ParseSlipResult {
   }
 
   const root = decodeTemplate(tagValue(tags, '00'))
+  // Readers disagree on which of two equal tags counts, so we could block one transfer and the
+  // provider confirm another.
+  if (hasRepeatedTag(tags) || (root && hasRepeatedTag(root))) {
+    return fail('NOT_A_SLIP', 'The payload has the same tag twice')
+  }
   const crc = checkCrc(payload, '91')
   if (!root || !crc || tags.at(-1)?.id !== '91') {
     return fail(
@@ -93,6 +106,9 @@ export function parseSlip(text: string): ParseSlipResult {
     const transRef = tagValue(root, '02')
     if (!sendingBank || !transRef) {
       return fail('NOT_A_SLIP', 'Slip payload is missing the sending bank or transaction reference')
+    }
+    if (!/^\d{3}$/.test(sendingBank) || !/^[\x21-\x7e]+$/.test(transRef)) {
+      return fail('NOT_A_SLIP', 'The sending bank or transaction reference has an invalid format')
     }
     const country = tagValue(tags, '51')
     const bank = getBank(sendingBank)
@@ -133,6 +149,8 @@ export function slipKey(slip: Slip): string {
     ? `bank:${slip.sendingBank}:${slip.transRef}`
     : `truemoney:${slip.transactionId}`
 }
+
+const hasRepeatedTag = (tags: TlvTag[]) => new Set(tags.map((t) => t.id)).size < tags.length
 
 function fail(code: SlipErrorCode, message: string): ParseSlipResult {
   return { ok: false, code, message }

@@ -45,7 +45,8 @@ Settings for "serve" (environment):
   SLIP_API_KEY       Callers must send it as "Authorization: Bearer <key>"
   SLIP_PROVIDER      easyslip, thunder, slipok, checkslip or slip2go; turns on POST /v1/check
   SLIP_PROVIDER_KEY  Your API key at that provider
-  SLIP_RECEIVER      Your account number or PromptPay id. Several: separate with commas
+  SLIP_RECEIVER      Your bank account number. Several: separate with commas
+  SLIP_PROMPTPAY     Your PromptPay id, instead of or besides the account number
   SLIP_BRANCH_ID     SlipOK only
   SLIP_PROVIDER_URL  Slip2Go only, from your dashboard
 
@@ -335,28 +336,29 @@ async function serve(portText = '8080', host = '127.0.0.1', db = 'slips.db') {
 
 /** The slip provider from the environment, undefined when none is set, or what is wrong. */
 async function providerFromEnv() {
-  const { SLIP_PROVIDER, SLIP_PROVIDER_KEY: apiKey, SLIP_RECEIVER } = process.env
+  const { SLIP_PROVIDER, SLIP_PROVIDER_KEY: apiKey, SLIP_RECEIVER, SLIP_PROMPTPAY } = process.env
   if (!SLIP_PROVIDER) return undefined
-  const receiverAccount = (SLIP_RECEIVER ?? '').split(',').filter((a) => /\d/.test(a))
+  const list = (value = '') => value.split(',').filter((a) => /\d/.test(a))
+  const receiver = { receiverAccount: list(SLIP_RECEIVER), receiverPromptPay: list(SLIP_PROMPTPAY) }
   if (!apiKey) return 'Set SLIP_PROVIDER_KEY to your API key at the provider.'
-  if (!receiverAccount.length) {
-    return 'Set SLIP_RECEIVER to your account number. Without it, a slip that paid someone else would pass.'
+  if (!receiver.receiverAccount.length && !receiver.receiverPromptPay.length) {
+    return 'Set SLIP_RECEIVER to your account number, or SLIP_PROMPTPAY. Without it, a slip that paid someone else would pass.'
   }
   const { SLIP_BRANCH_ID: branchId, SLIP_PROVIDER_URL: baseUrl } = process.env
   const v = await import('./verifiers.js')
   switch (SLIP_PROVIDER.toLowerCase()) {
     case 'easyslip':
-      return { receiverAccount, verifier: v.easySlip({ apiKey, baseUrl }) }
+      return { ...receiver, verifier: v.easySlip({ apiKey, baseUrl }) }
     case 'thunder':
-      return { receiverAccount, verifier: v.thunder({ apiKey, baseUrl }) }
+      return { ...receiver, verifier: v.thunder({ apiKey, baseUrl }) }
     case 'checkslip':
-      return { receiverAccount, verifier: v.checkslip({ apiKey, baseUrl }) }
+      return { ...receiver, verifier: v.checkslip({ apiKey, baseUrl }) }
     case 'slipok':
       if (!branchId) return 'Set SLIP_BRANCH_ID for SlipOK.'
-      return { receiverAccount, verifier: v.slipOk({ apiKey, baseUrl, branchId }) }
+      return { ...receiver, verifier: v.slipOk({ apiKey, baseUrl, branchId }) }
     case 'slip2go':
       if (!baseUrl) return 'Set SLIP_PROVIDER_URL for Slip2Go, it is in your dashboard.'
-      return { receiverAccount, verifier: v.slip2go({ apiKey, baseUrl }) }
+      return { ...receiver, verifier: v.slip2go({ apiKey, baseUrl }) }
     default:
       return `Unknown SLIP_PROVIDER "${SLIP_PROVIDER}". Use easyslip, thunder, slipok, checkslip or slip2go.`
   }

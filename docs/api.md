@@ -5,7 +5,7 @@ The core has no dependencies and runs anywhere. `/image` and `/check` add zxing-
 ## `promptpay-slip-parser/check`
 
 `checkSlip(input, { ref, guard?, verifier?, expect? })` takes an image or the QR text. `ref` is your order id.
-With a `verifier`, `expect.amount` and `expect.receiverAccount` are required.
+With a `verifier`, `expect.amount` and a receiver are required.
 
 | `status`     | Meaning                                                           | Is the slip still reserved for this order? |
 | ------------ | ----------------------------------------------------------------- | ------------------------------------------ |
@@ -17,30 +17,41 @@ With a `verifier`, `expect.amount` and `expect.receiverAccount` are required.
 | `mismatch`   | A real transfer, but not this payment. See `problems`             | no                                         |
 | `unreadable` | No usable slip in the picture. See `code`                         | no                                         |
 
-`expect` also takes `maxAgeMinutes`. `receiverAccount` can be a list, and is compared with the masked account or
-PromptPay id that the provider returns.
+`expect` takes:
 
-Two checks of the same slip **for the same order** at the same moment can both say `paid`, because a retry is
-allowed. Make the step that ships the order run once per order.
+| Field               | Meaning                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| `amount`            | Exact amount in baht                                                                     |
+| `receiverAccount`   | Your bank account number, or a list                                                      |
+| `receiverPromptPay` | Your PromptPay id, or a list. Used when the provider returns no account or you gave none |
+| `maxAgeMinutes`     | Refuse older transfers                                                                   |
+
+Providers return masked values such as `xxx-x-x5678-x`, so a match covers only the visible digits. Give the account
+when you know it, and both when customers can pay either way.
+
+The transfer must also have the reference and sending bank of the slip that was read, or the result is `mismatch`.
+
+`paid` has `repeated: false` exactly once per slip. A retry for the same order says `repeated: true`. Still make the
+step that ships run once per order, because your process can stop between the answer and the shipping.
 
 ## `promptpay-slip-parser`
 
-| Function                                                       | Returns                                                         |
-| -------------------------------------------------------------- | --------------------------------------------------------------- |
-| `parseSlip(text)`                                              | `{ ok: true, slip }` or `{ ok: false, code, message, slip? }`   |
-| `slipKey(slip)`                                                | Stable key for one transfer, `bank:004:016275104552BTF04123`    |
-| `createSlipGuard({ store?, ttlSeconds?, prefix? })`            | `{ claim(slip, ref?), release(slip, claimId?) }`                |
-| `verifySlip(slip, verifier, expect?)`                          | `{ ok: true, transfer }` or `{ ok: false, reason, problems? }`  |
-| `checkTransfer(transfer, expect)`                              | List of problems, empty when the transfer matches               |
-| `matchesAccount(masked, account)`                              | `true` if `xxx-x-x5678-x` fits `123-4-55678-9`                  |
-| `parsePromptPay(text)`                                         | `{ ok: true, qr }` with recipient, biller, amount, message      |
-| `createPromptPay({ target, amount?, type? })`                  | QR text for a mobile number, 13-digit id or 15-digit e-wallet   |
-| `createBillPayment({ billerId, ref1, ref2?, ref3?, amount? })` | QR text for a bill (tag 30)                                     |
-| `createTrueMoney({ mobile, amount?, message? })`               | QR text for a TrueMoney Wallet                                  |
-| `parseBillBarcode`, `createBillBarcode`                        | The barcode on paper bills (Bank of Thailand standard)          |
-| `billBarcodeToPromptPay(text)`                                 | The same bill as a PromptPay QR                                 |
-| `getBank(code)`, `banks`                                       | Bank by its 3-digit code. `closed` is set for banks that merged |
-| `decodeTlv`, `encodeTlv`, `crc16`                              | Low-level helpers                                               |
+| Function                                                       | Returns                                                               |
+| -------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `parseSlip(text)`                                              | `{ ok: true, slip }` or `{ ok: false, code, message, slip? }`         |
+| `slipKey(slip)`                                                | Stable key for one transfer, `bank:004:016275104552BTF04123`          |
+| `createSlipGuard({ store?, ttlSeconds?, prefix? })`            | `{ claim(slip, ref?), release(slip, claimId?), confirm(slip, ref?) }` |
+| `verifySlip(slip, verifier, expect?)`                          | `{ ok: true, transfer }` or `{ ok: false, reason, problems? }`        |
+| `checkTransfer(transfer, expect)`                              | List of problems, empty when the transfer matches                     |
+| `matchesAccount(masked, account)`                              | `true` if `xxx-x-x5678-x` fits `123-4-55678-9`                        |
+| `parsePromptPay(text)`                                         | `{ ok: true, qr }` with recipient, biller, amount, message            |
+| `createPromptPay({ target, amount?, type? })`                  | QR text for a mobile number, 13-digit id or 15-digit e-wallet         |
+| `createBillPayment({ billerId, ref1, ref2?, ref3?, amount? })` | QR text for a bill (tag 30)                                           |
+| `createTrueMoney({ mobile, amount?, message? })`               | QR text for a TrueMoney Wallet                                        |
+| `parseBillBarcode`, `createBillBarcode`                        | The barcode on paper bills (Bank of Thailand standard)                |
+| `billBarcodeToPromptPay(text)`                                 | The same bill as a PromptPay QR                                       |
+| `getBank(code)`, `banks`                                       | Bank by its 3-digit code. `closed` is set for banks that merged       |
+| `decodeTlv`, `encodeTlv`, `crc16`                              | Low-level helpers                                                     |
 
 A `BankSlip` has `kind: 'bank'`, `sendingBank`, `bank?`, `transRef`, `country?`, `crc`, `raw` and `warnings`.
 A `TrueMoneySlip` has `kind: 'truemoney'`, `eventType`, `transactionId`, `date` (DDMMYYYY), `crc`, `raw` and
@@ -57,7 +68,7 @@ await guard.claim(slip, 'order-42') // { ok: false, reason: 'duplicate', usedBy:
 ```
 
 `claim` is atomic: fifty requests with one slip at the same moment get exactly one new claim. Slips are remembered
-for 30 days by default. The default store is in memory, for one process and until it restarts. Others:
+for 10 years by default. `confirm` marks a slip as paid, which `release` does not undo. The default store is in memory, for one process and until it restarts. Others:
 
 - `SqliteStore` from `/server`: a file on one machine (Node.js 22.13+)
 - [`examples/redis-store.js`](../examples/redis-store.js): several machines

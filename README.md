@@ -43,7 +43,7 @@ const result = await checkSlip(imageBytes, {
   expect: { amount: 1250, receiverAccount: '123-4-56789-0' },
 })
 
-if (result.status === 'paid') shipOrder()
+if (result.status === 'paid') await markPaid('order-41') // safe to run twice
 ```
 
 No provider account yet? Leave out `verifier` and `expect`. You still get the bank, the reference and the duplicate

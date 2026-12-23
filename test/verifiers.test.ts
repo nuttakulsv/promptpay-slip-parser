@@ -38,7 +38,10 @@ const easySlipFound = {
       transRef: 'REF123',
       date: '2026-10-02T10:42:00+07:00',
       amount: { amount: 1250, local: { amount: 1250, currency: 'THB' } },
-      sender: { account: { name: { th: 'นาย ตัวอย่าง' }, bank: { account: 'xxx-x-x1234-x' } } },
+      sender: {
+        bank: { id: '004' },
+        account: { name: { th: 'นาย ตัวอย่าง' }, bank: { account: 'xxx-x-x1234-x' } },
+      },
       receiver: {
         account: {
           name: { th: 'ร้าน ตัวอย่าง' },
@@ -54,6 +57,7 @@ const slipOkFound = {
   data: {
     success: true,
     transRef: 'REF123',
+    sendingBank: '004',
     transDate: '20261002',
     transTime: '10:42:00',
     amount: 1250,
@@ -71,7 +75,12 @@ const checkslipFound = {
     trans_ref: 'REF123',
     transferred_at: '2026-10-02T10:42:00+07:00',
     amount: { satang: 125000, currency: 'THB' },
-    sender: { name_th: 'นาย ตัวอย่าง', account: '1234', account_masked: 'xxx-x-x1234-x' },
+    sender: {
+      bank: { bot_code: '004' },
+      name_th: 'นาย ตัวอย่าง',
+      account: '1234',
+      account_masked: 'xxx-x-x1234-x',
+    },
     receiver: { name_th: 'ร้าน ตัวอย่าง', account: '5678', account_masked: 'xxx-x-x5678-x' },
   },
 }
@@ -81,7 +90,10 @@ const slip2goFound = {
     transRef: 'REF123',
     dateTime: '2026-10-02T10:42:00.000Z',
     amount: 1250,
-    sender: { account: { name: 'นาย ตัวอย่าง', bank: { account: 'xxx-x-x1234-x' } } },
+    sender: {
+      bank: { id: '004' },
+      account: { name: 'นาย ตัวอย่าง', bank: { account: 'xxx-x-x1234-x' } },
+    },
     receiver: {
       account: { name: 'ร้าน ตัวอย่าง', bank: { account: 'xxx-x-x5678-x' }, proxy: null },
     },
@@ -148,6 +160,7 @@ describe.each(providers)('$name', (p) => {
     expect(calls[0]).toMatchObject({ url: p.url, body: p.sends })
     expect(transfer).toMatchObject({
       transRef: 'REF123',
+      sendingBank: '004',
       amount: 1250,
       sender: { name: 'นาย ตัวอย่าง', account: 'xxx-x-x1234-x' },
       receiver: { name: 'ร้าน ตัวอย่าง', account: 'xxx-x-x5678-x' },

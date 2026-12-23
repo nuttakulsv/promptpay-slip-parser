@@ -1,12 +1,12 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { DatabaseSync } from 'node:sqlite'
-import { checkSlip, type PaymentExpectations } from './check.js'
+import { checkSlip, type ReceiverExpectation } from './check.js'
 import { createSlipGuard, type ClaimOwner, type SlipStore } from './guard.js'
 import { imageSize } from './image-size.js'
 import { readSlip } from './image.js'
 import { parseSlip } from './slip.js'
-import type { Verifier } from './verify.js'
+import type { Expectations, Verifier } from './verify.js'
 
 /**
  * Used slips in a SQLite file, so they survive a restart. Several processes on one machine can
@@ -71,7 +71,7 @@ export interface SlipServerOptions {
   /** Require `Authorization: Bearer <apiKey>` on everything except /health. */
   apiKey?: string
   /** Turns on `POST /v1/check`, which asks the provider and compares amount and receiver. */
-  verify?: { verifier: Verifier } & Omit<PaymentExpectations, 'amount' | 'now'>
+  verify?: { verifier: Verifier; maxAgeMinutes?: number } & ReceiverExpectation & Expectations
   /** Largest upload. Default 10 MB. */
   maxBytes?: number
   /** Largest image in pixels, checked before decoding. Default 50 million. */
@@ -100,7 +100,7 @@ class HttpError extends Error {
  */
 export function createSlipServer(options: SlipServerOptions): Server {
   const { store, apiKey, log, maxBytes = 10 * 1024 * 1024, maxPixels = 50_000_000 } = options
-  const guard = createSlipGuard({ store, ttlSeconds: options.ttlSeconds ?? 10 * 365 * 86_400 })
+  const guard = createSlipGuard({ store, ttlSeconds: options.ttlSeconds })
 
   /** The QR text, or image bytes that are safe to decode. */
   async function input(req: IncomingMessage): Promise<string | Buffer> {

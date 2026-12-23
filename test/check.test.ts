@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
 import { checkSlip } from '../src/check.js'
-import { createSlipGuard, type Transfer } from '../src/index.js'
+import { createSlipGuard, parseSlip, type Slip, type Transfer } from '../src/index.js'
 import { bankSlipPayload } from './helpers/payloads.js'
 
 const text = bankSlipPayload('004', 'REF123')
+const { slip } = parseSlip(text) as { slip: Slip }
 const transfer: Transfer = { amount: 1250, receiver: { account: 'xxx-x-x5678-x' } }
 const expected = { amount: 1250, receiverAccount: '123-4-55678-9' }
 
@@ -81,6 +82,44 @@ describe('checkSlip', () => {
     expect(
       await checkSlip(text, { ref: 'b', guard, verifier: async () => transfer, expect: expected }),
     ).toMatchObject({ status: 'duplicate' })
+  })
+
+  it('stays paid when a slower check of the same order gives the slip back', async () => {
+    const guard = createSlipGuard()
+    let answer = (_: null) => {}
+    const slow = checkSlip(text, {
+      ref: 'a',
+      guard,
+      verifier: () => new Promise((resolve) => (answer = resolve)),
+      expect: expected,
+    })
+    await vi.waitFor(async () => expect((await guard.claim(slip, 'b')).ok).toBe(false))
+    const paid = { guard, verifier: async () => transfer, expect: expected }
+    expect(await checkSlip(text, { ref: 'a', ...paid })).toMatchObject({ status: 'paid' })
+    answer(null) // asked before the transfer was visible
+    expect(await slow).toMatchObject({ status: 'not_found' })
+    expect(await checkSlip(text, { ref: 'b', ...paid })).toMatchObject({
+      status: 'duplicate',
+      usedBy: 'a',
+    })
+  })
+
+  it('tells exactly one of several calls for an order that it is the first', async () => {
+    const options = { ref: 'a', guard: createSlipGuard(), expect: expected }
+    const results = await Promise.all(
+      [1, 2, 3].map(() => checkSlip(text, { ...options, verifier: async () => transfer })),
+    )
+    expect(results.filter((r) => r.status === 'paid' && !r.repeated)).toHaveLength(1)
+    expect(results.filter((r) => r.status === 'paid')).toHaveLength(3)
+  })
+
+  it('refuses an answer about another transfer', async () => {
+    for (const other of [{ transRef: 'ref123' }, { sendingBank: '014' }]) {
+      const verifier = async () => ({ ...transfer, ...other })
+      expect(
+        await checkSlip(text, { ref: 'a', guard: createSlipGuard(), verifier, expect: expected }),
+      ).toMatchObject({ status: 'mismatch' })
+    }
   })
 
   it('says unverified without a verifier, and unreadable for other QR codes', async () => {

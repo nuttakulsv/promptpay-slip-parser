@@ -26,7 +26,7 @@ This project is not affiliated with any of these companies.
   looks like a fake slip.
 - `error.reason` is `unavailable`, `too-early`, `quota`, `auth`, `unsupported` or `unexpected`, and
   `error.providerCode` is the provider's own code.
-- A response without a usable amount is an error, never a transfer of 0.
+- A response without a usable amount or reference is an error, never a transfer of 0.
 
 ## Two providers
 

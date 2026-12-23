@@ -62,6 +62,7 @@ function easySlipV2(name: string, url: string, options: VerifierOptions): Verifi
     const raw = body.data?.rawSlip
     return transfer(name, body, {
       transRef: raw?.transRef,
+      sendingBank: raw?.sender?.bank?.id,
       amount: raw?.amount?.amount,
       paidAt: raw?.date,
       sender: easySlipParty(raw?.sender),
@@ -109,6 +110,7 @@ export function slipOk(options: VerifierOptions & { branchId: string }): Verifie
     })
     return transfer('SlipOK', body, {
       transRef: data?.transRef,
+      sendingBank: data?.sendingBank,
       amount: data?.amount,
       paidAt: bangkokTime(data?.transDate, data?.transTime),
       sender: party(data?.sender),
@@ -148,6 +150,7 @@ export function checkslip(options: VerifierOptions): Verifier {
     const satang = found?.amount?.satang
     return transfer('Checkslip', body, {
       transRef: found?.trans_ref,
+      sendingBank: (found?.sender?.bank ?? found?.sender_bank)?.bot_code,
       amount: Number.isInteger(satang) ? satang / 100 : undefined,
       paidAt: found?.transferred_at,
       sender: party(found?.sender),
@@ -196,6 +199,7 @@ export function slip2go(options: VerifierOptions & { baseUrl: string }): Verifie
     })
     return transfer('Slip2Go', body, {
       transRef: body.data?.transRef,
+      sendingBank: body.data?.sender?.bank?.id,
       amount: body.data?.amount,
       sender: party(body.data?.sender),
       receiver: party(body.data?.receiver),
@@ -257,7 +261,8 @@ function transfer(
   provider: string,
   raw: unknown,
   fields: {
-    transRef?: unknown
+    transRef: unknown
+    sendingBank?: unknown
     amount: unknown
     paidAt?: unknown
     sender: Party
@@ -268,9 +273,14 @@ function transfer(
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new VerifierError(provider, 'unexpected', 'no amount in the response')
   }
+  if (typeof fields.transRef !== 'string' || !fields.transRef) {
+    throw new VerifierError(provider, 'unexpected', 'no reference in the response')
+  }
   const paidAt = typeof fields.paidAt === 'string' ? new Date(fields.paidAt) : undefined
   return {
-    ...(typeof fields.transRef === 'string' && { transRef: fields.transRef }),
+    transRef: fields.transRef,
+    ...(typeof fields.sendingBank === 'string' &&
+      fields.sendingBank && { sendingBank: fields.sendingBank }),
     amount,
     ...(paidAt && !Number.isNaN(paidAt.getTime()) && { paidAt }),
     sender: party(fields.sender),

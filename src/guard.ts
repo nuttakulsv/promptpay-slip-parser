@@ -58,7 +58,7 @@ export class MemoryStore implements SlipStore {
 
 export interface SlipGuardOptions {
   store?: SlipStore
-  /** How long a used slip stays blocked. Default: 30 days. */
+  /** How long a used slip stays blocked. Default: 10 years, because an old slip is still a real one. */
   ttlSeconds?: number
   /** Prefix for store keys, handy when several shops share one Redis. */
   prefix?: string
@@ -86,27 +86,43 @@ export interface SlipGuard {
    * Pass the `claimId` you got, or a late release can undo a newer claim of the same slip.
    */
   release(slip: Slip, claimId?: string): Promise<void>
+  /**
+   * Record that the money arrived. `release` does not undo this. Of several requests that confirm
+   * one slip, a single one gets `ok: true` without `repeated`.
+   */
+  confirm(slip: Slip, ref?: string): Promise<ClaimResult>
 }
 
 export function createSlipGuard({
   store = new MemoryStore(),
-  ttlSeconds = 30 * 24 * 60 * 60,
+  ttlSeconds = 10 * 365 * 24 * 60 * 60,
   prefix = 'slip:',
 }: SlipGuardOptions = {}): SlipGuard {
+  const paidKey = (slip: Slip) => `${prefix}${slipKey(slip)}:paid`
+
+  async function take(key: string, ref?: string): Promise<ClaimResult> {
+    const claimId = globalThis.crypto.randomUUID()
+    if (await store.claim(key, ttlSeconds, { id: claimId, ref })) return { ok: true, key, claimId }
+    const holder = await store.holder?.(key)
+    return ref !== undefined && holder?.ref === ref
+      ? { ok: true, key, claimId: holder.id, repeated: true }
+      : duplicate(key, holder)
+  }
+
   return {
     async claim(slip, ref) {
       const key = prefix + slipKey(slip)
-      const claimId = globalThis.crypto.randomUUID()
-      if (await store.claim(key, ttlSeconds, { id: claimId, ref })) {
-        return { ok: true, key, claimId }
-      }
-      const holder = await store.holder?.(key)
-      return ref !== undefined && holder?.ref === ref
-        ? { ok: true, key, claimId: holder.id, repeated: true }
-        : { ok: false, key, reason: 'duplicate', ...(holder?.ref && { usedBy: holder.ref }) }
+      const paid = await store.holder?.(paidKey(slip))
+      if (paid && (ref === undefined || paid.ref !== ref)) return duplicate(key, paid)
+      return take(key, ref)
     },
+    confirm: (slip, ref) => take(paidKey(slip), ref),
     async release(slip, claimId) {
       await store.release(prefix + slipKey(slip), claimId)
     },
   }
+}
+
+function duplicate(key: string, holder?: ClaimOwner): ClaimResult {
+  return { ok: false, key, reason: 'duplicate', ...(holder?.ref && { usedBy: holder.ref }) }
 }

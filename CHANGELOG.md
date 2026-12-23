@@ -18,7 +18,11 @@ Changed
 - `guard.claim(slip, ref)`: a retry for the same order returns `repeated: true` instead of `duplicate`, and duplicates report `usedBy`
 - `guard.release(slip, claimId)` undoes only that claim. A late release can no longer free a slip that another order has taken since
 - `SlipStore` methods receive the owner of a claim, so custom stores need a small update. See `examples/redis-store.js`
-- `matchesAccount` checks can use the PromptPay id and several accounts
+- `expect.receiverPromptPay` for shops that receive on a PromptPay id. Both receiver options take a list
+- Used slips are remembered for 10 years by default, not 30 days: an old slip is still a real one
+- `verifySlip` refuses an answer about another reference or sending bank
+- `parseSlip` refuses payloads that contain the same tag twice
+- `matchesAccount` needs at least three visible digits
 - 010 MUFG and 079 ANZ are marked as closed, and 065 Thanachart is known again for old slips
 - Needs Node.js 20.16
 

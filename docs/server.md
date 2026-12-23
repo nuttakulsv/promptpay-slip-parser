@@ -39,16 +39,17 @@ $ curl -H 'Authorization: Bearer change-me' --data-binary @slip.png 'localhost:8
 | 422  | `not_found`, `mismatch`, `unreadable` | Ask the customer                                               |
 | 503  | `pending`                             | The provider did not answer. Send the same request again later |
 
-| Variable            | Meaning                                                            |
-| ------------------- | ------------------------------------------------------------------ |
-| `SLIP_API_KEY`      | Callers must send it as `Authorization: Bearer <key>`              |
-| `SLIP_PROVIDER`     | `easyslip`, `thunder`, `slipok`, `checkslip` or `slip2go`          |
-| `SLIP_PROVIDER_KEY` | Your API key at that provider                                      |
-| `SLIP_RECEIVER`     | Your account number or PromptPay id. Several: separate with commas |
-| `SLIP_BRANCH_ID`    | SlipOK only                                                        |
-| `SLIP_PROVIDER_URL` | Slip2Go only, from the dashboard                                   |
+| Variable            | Meaning                                                   |
+| ------------------- | --------------------------------------------------------- |
+| `SLIP_API_KEY`      | Callers must send it as `Authorization: Bearer <key>`     |
+| `SLIP_PROVIDER`     | `easyslip`, `thunder`, `slipok`, `checkslip` or `slip2go` |
+| `SLIP_PROVIDER_KEY` | Your API key at that provider                             |
+| `SLIP_RECEIVER`     | Your bank account number. Several: separate with commas   |
+| `SLIP_PROMPTPAY`    | Your PromptPay id, instead of or besides the account      |
+| `SLIP_BRANCH_ID`    | SlipOK only                                               |
+| `SLIP_PROVIDER_URL` | Slip2Go only, from the dashboard                          |
 
-The service will not start with a provider but no `SLIP_RECEIVER`: a real slip that paid somebody else would pass.
+The service will not start with a provider but no `SLIP_RECEIVER` or `SLIP_PROMPTPAY`: a real slip that paid somebody else would pass.
 
 ## Without a provider
 

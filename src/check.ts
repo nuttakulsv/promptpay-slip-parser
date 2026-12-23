@@ -3,9 +3,13 @@ import { readSlip, type ImageInput } from './image.js'
 import { parseSlip, type Slip, type SlipErrorCode } from './slip.js'
 import { verifySlip, type Expectations, type Transfer, type Verifier } from './verify.js'
 
-/** Without these two, a real slip for another amount or another shop would pass. */
-export type PaymentExpectations = Expectations &
-  Required<Pick<Expectations, 'amount' | 'receiverAccount'>>
+/** Where the money must have gone: a bank account, a PromptPay id, or both. */
+export type ReceiverExpectation =
+  | Required<Pick<Expectations, 'receiverAccount'>>
+  | Required<Pick<Expectations, 'receiverPromptPay'>>
+
+/** Without an amount and a receiver, a real slip for another order or another shop would pass. */
+export type PaymentExpectations = Expectations & { amount: number } & ReceiverExpectation
 
 export type CheckSlipOptions = CommonOptions &
   (
@@ -30,7 +34,10 @@ interface CommonOptions {
 }
 
 export type CheckSlipResult =
-  /** The provider confirmed the transfer and it matches. Ship the order. */
+  /**
+   * The provider confirmed the transfer and it matches. `repeated` is false exactly once per slip,
+   * and true when the same order asks again.
+   */
   | { status: 'paid'; slip: Slip; transfer: Transfer; repeated: boolean }
   /** Readable and not used before, but nobody was asked whether the money arrived. */
   | { status: 'unverified'; slip: Slip; repeated: boolean }
@@ -55,8 +62,11 @@ export async function checkSlip(
   { ref, guard = processGuard, verifier, expect }: CheckSlipOptions,
 ): Promise<CheckSlipResult> {
   if (!ref) throw new TypeError('checkSlip needs a ref, for example the order id')
-  if (verifier && (expect?.amount === undefined || !expect.receiverAccount?.length)) {
-    throw new TypeError('checkSlip needs expect.amount and expect.receiverAccount to verify a slip')
+  const receiver = expect?.receiverAccount?.length || expect?.receiverPromptPay?.length
+  if (verifier && (expect?.amount === undefined || !receiver)) {
+    throw new TypeError(
+      'checkSlip needs expect.amount and expect.receiverAccount or receiverPromptPay to verify a slip',
+    )
   }
 
   const read = typeof input === 'string' ? parseSlip(input) : await readSlip(input)
@@ -68,8 +78,7 @@ export async function checkSlip(
   // Claim before asking, so two orders with one slip cannot both pass while the provider answers.
   const claim = await guard.claim(slip, ref)
   if (!claim.ok) return { status: 'duplicate', slip, usedBy: claim.usedBy }
-  const repeated = claim.repeated ?? false
-  if (!verifier) return { status: 'unverified', slip, repeated }
+  if (!verifier) return { status: 'unverified', slip, repeated: claim.repeated ?? false }
 
   let check
   try {
@@ -77,11 +86,16 @@ export async function checkSlip(
   } catch (error) {
     return { status: 'pending', slip, error }
   }
-  if (check.ok) return { status: 'paid', slip, transfer: check.transfer, repeated }
+  if (check.ok) {
+    // The claim above may be gone: another call for this order can have released it meanwhile.
+    // This one is never released, so it decides who gets the money.
+    const paid = await guard.confirm(slip, ref)
+    if (!paid.ok) return { status: 'duplicate', slip, usedBy: paid.usedBy }
+    return { status: 'paid', slip, transfer: check.transfer, repeated: paid.repeated ?? false }
+  }
 
-  // Not a payment for this order, so give the slip back. A repeated claim belongs to an earlier
-  // call that may have ended in "paid"; that one is not ours to undo.
-  if (!repeated) await guard.release(slip, claim.claimId)
+  // Not a payment for this order, so give the slip back.
+  await guard.release(slip, claim.claimId)
   return check.reason === 'NOT_FOUND'
     ? { status: 'not_found', slip }
     : { status: 'mismatch', slip, transfer: check.transfer, problems: check.problems }
