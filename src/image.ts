@@ -44,7 +44,9 @@ const PASSES: ((input: ImageInput) => Promise<QrCode[]>)[] = [
   // Copes with a phone held at an angle. ZXing only loses QR codes that lean one way, so lean them back.
   async (input) => {
     const pixels = await toPixels(input)
-    return pixels ? unlean(await scan(lean(pixels), {}), pixels) : []
+    // Leaning adds height / 4 to the width. A thin, tall picture would need gigabytes.
+    if (!pixels || pixels.height > 4 * pixels.width) return []
+    return unlean(await scan(lean(pixels), {}), pixels)
   },
 ]
 

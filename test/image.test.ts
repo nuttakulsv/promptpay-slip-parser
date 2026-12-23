@@ -97,6 +97,15 @@ describe('input types', () => {
     expect(Math.abs(to.y - 0.8 * from.y)).toBeLessThan(12)
   })
 
+  it('does not blow up the memory for a thin, tall picture', async () => {
+    const [width, height] = [4, 100_000]
+    const data = new Uint8ClampedArray(width * height * 4).fill(255)
+    const before = process.memoryUsage.rss()
+    const result = await readSlip({ width, height, data, colorSpace: 'srgb' } as ImageData)
+    expect(result).toMatchObject({ ok: false, code: 'NO_QR_FOUND' })
+    expect(process.memoryUsage.rss() - before).toBeLessThan(500e6)
+  })
+
   it('reads WebP and AVIF through sharp', async () => {
     const png = sharp(await readFile(file))
     for (const image of [
