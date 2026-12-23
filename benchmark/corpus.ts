@@ -114,13 +114,15 @@ export const conditions: { name: string; note: string; qr: number; degrade: Degr
   },
   {
     name: 'skewed',
-    note: 'phone held at an angle (affine shear and squeeze)',
+    note: 'phone held at an angle, from any side (affine shear and squeeze)',
     qr: 180,
-    degrade: (i, r) =>
-      sharp(i)
-        .affine([1, 0.15 + r() * 0.2, r() * 0.15, 0.7 + r() * 0.2], { background: '#777' })
-        .jpeg({ quality: 70 })
-        .toBuffer(),
+    degrade: (i, r) => {
+      const side = () => (r() < 0.5 ? -1 : 1)
+      const [x, y] = [side() * (0.15 + r() * 0.2), side() * r() * 0.15]
+      const squeeze = 0.7 + r() * 0.2
+      const [w, h] = r() < 0.5 ? [1, squeeze] : [squeeze, 1]
+      return sharp(i).affine([w, x, y, h], { background: '#777' }).jpeg({ quality: 70 }).toBuffer()
+    },
   },
   {
     name: 'glare',

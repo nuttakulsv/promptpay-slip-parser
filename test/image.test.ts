@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import QRCode from 'qrcode'
 import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
+import { readBarcodes } from 'zxing-wasm/reader'
 import { corpus } from '../benchmark/corpus.js'
 import { banks, createPromptPay } from '../src/index.js'
 import { readQrCodes, readSlip } from '../src/image.js'
@@ -77,6 +78,23 @@ describe('input types', () => {
       expect(c.position.topLeft.x).toBeGreaterThan(0)
       expect(c.position.bottomRight.y).toBeGreaterThan(c.position.topLeft.y)
     }
+  })
+
+  it('reads a slip photographed at an angle, and points at the QR in the original picture', async () => {
+    const straight = (await readQrCodes(await readFile(file)))[0]!.position
+    const centre = (p: typeof straight) => ({
+      x: (p.topLeft.x + p.topRight.x + p.bottomRight.x + p.bottomLeft.x) / 4,
+      y: (p.topLeft.y + p.topRight.y + p.bottomRight.y + p.bottomLeft.y) / 4,
+    })
+    const image = sharp(await readFile(file)).affine([1, 0.4, 0, 0.8], { background: '#777' })
+    const png = await image.png().toBuffer()
+    const single = await readBarcodes(new Uint8Array(png), { formats: ['QRCode'] })
+    expect(single.filter((r) => r.isValid)).toHaveLength(0) // or the pass under test never runs
+
+    const from = centre(straight)
+    const to = centre((await readQrCodes(png))[0]!.position)
+    expect(Math.abs(to.x - (from.x + 0.4 * from.y))).toBeLessThan(12)
+    expect(Math.abs(to.y - 0.8 * from.y)).toBeLessThan(12)
   })
 
   it('reads WebP and AVIF through sharp', async () => {

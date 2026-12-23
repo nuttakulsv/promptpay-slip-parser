@@ -40,10 +40,12 @@ ${rows.join('\n')}
 
 - **One pass** is zxing-wasm with its default binarizer, which is all version 0.1 did.
 - **\`readSlip\`** tries again when a pass finds no slip: first with a global threshold and denoising, then on
-  softened pixels. The last pass needs a browser, or \`sharp\` in Node.js; it is installed here.
+  softened pixels, then with the picture leaned back. All but the first two passes need a browser, or
+  \`sharp\` in Node.js; it is installed here.
 - **Wrong answers** counts slips read with a different bank or reference. Those would be worse than no answer.
 
-These are synthetic images, not customer photos. Use the table to compare conditions and versions, not as a
+These are synthetic images, not customer photos, and the passes were chosen by looking at this kind of damage, so expect
+real pictures to do worse. The angle is an affine one: there is no perspective, and no crumpled paper. Use the table to compare conditions and versions, not as a
 promise about your users' pictures.
 `
 await writeFile(new URL('../docs/robustness.md', import.meta.url), md)
