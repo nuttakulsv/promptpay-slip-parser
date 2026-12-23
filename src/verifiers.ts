@@ -134,13 +134,16 @@ export function checkslip(options: VerifierOptions): Verifier {
     const slip = bankSlip('Checkslip', input)
     const base = options.baseUrl ?? 'https://api.checkslip.com'
     const { body } = await post('Checkslip', options, `${base}/api/slips/lookup`, {
-      // A second lookup answers DUPLICATE, without the receiver, unless the key is the same.
+      // The same key gets the same answer again. Without it a retry would get DUPLICATE.
       headers: { authorization: `Bearer ${options.apiKey}`, 'idempotency-key': slipKey(slip) },
       body: { qr: slip.raw },
     })
-    if (body.outcome === 'NOT_FOUND') return null
-    if (body.outcome !== 'FOUND' && body.outcome !== 'DUPLICATE') {
-      const code = String(body.code)
+    // A slip that the provider calls forged is an answer too: do not go and ask somebody else.
+    if (body.outcome === 'NOT_FOUND' || body.code === 'QR_TAMPERED') return null
+    if (body.outcome !== 'FOUND') {
+      // DUPLICATE: looked up before without our key, for example in the dashboard. It has no
+      // receiver, so it cannot confirm anything.
+      const code = String(body.outcome ?? body.code)
       const reason = body.reason === 'NOT_SEEN' ? 'too-early' : CHECKSLIP[code]
       throw new VerifierError('Checkslip', reason ?? 'unexpected', body.reason ?? code)
     }
@@ -150,7 +153,7 @@ export function checkslip(options: VerifierOptions): Verifier {
     const satang = found?.amount?.satang
     return transfer('Checkslip', body, {
       transRef: found?.trans_ref,
-      sendingBank: (found?.sender?.bank ?? found?.sender_bank)?.bot_code,
+      sendingBank: found?.sender?.bank?.bot_code,
       amount: Number.isInteger(satang) ? satang / 100 : undefined,
       paidAt: found?.transferred_at,
       sender: party(found?.sender),
@@ -188,7 +191,7 @@ export function slip2go(options: VerifierOptions & { baseUrl: string }): Verifie
       body: { payload: { qrCode: slip.raw } },
     })
     const code = String(body.code)
-    if (code === '200404') return null
+    if (code === '200404' || code === '200500') return null // not found, or judged a fake
     if (code !== '200000' && code !== '200200') {
       throw new VerifierError('Slip2Go', SLIP2GO[code] ?? 'unexpected', code)
     }

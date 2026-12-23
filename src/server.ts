@@ -105,7 +105,9 @@ export function createSlipServer(options: SlipServerOptions): Server {
   /** The QR text, or image bytes that are safe to decode. */
   async function input(req: IncomingMessage): Promise<string | Buffer> {
     const body = await readBody(req, maxBytes)
-    if (req.headers['content-type']?.startsWith('text/plain')) return body.toString()
+    if (req.headers['content-type']?.split(';')[0]!.trim().toLowerCase() === 'text/plain') {
+      return body.toString()
+    }
     const size = imageSize(body)
     if (!size) {
       throw new HttpError(
@@ -172,7 +174,12 @@ export function createSlipServer(options: SlipServerOptions): Server {
         throw new HttpError(400, 'BAD_REQUEST', 'amount must be baht, like 1250.50')
       const slip = await input(req)
       const result = await checkSlip(slip, { ref, guard, verifier, expect: { ...expect, amount } })
-      if (result.status !== 'pending') return [CHECK_STATUS[result.status], result]
+      if (result.status !== 'pending') {
+        if (!('transfer' in result)) return [CHECK_STATUS[result.status], result]
+        // `raw` is for logs, has whatever the provider sent and may not even be JSON.
+        const { raw: _raw, ...transfer } = result.transfer
+        return [CHECK_STATUS[result.status], { ...result, transfer }]
+      }
       log?.(JSON.stringify({ msg: 'verifier', error: String(result.error) }))
       return [503, { status: 'pending', slip: result.slip }]
     }
