@@ -54,7 +54,8 @@ The service will not start with a provider but no `SLIP_RECEIVER` or `SLIP_PROMP
 ## Without a provider
 
 Claim, ask your bank with `sendingBank` and `transRef`, then ship. Release if the bank says no.
-**A successful claim does not mean the money arrived.**
+**A successful claim does not mean the money arrived.** Use either this or `/v1/check` for an order, not both: a
+check that fails gives the slip back, also when it was claimed here.
 
 ```console
 $ curl -H 'Authorization: Bearer change-me' --data-binary @slip.png 'localhost:8080/v1/claim?ref=order-41'

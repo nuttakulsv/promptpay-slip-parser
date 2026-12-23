@@ -95,7 +95,7 @@ describe('verifySlip', () => {
     const seen: string[] = []
     const verifier: Verifier = async (s) => {
       if (s.kind === 'bank') seen.push(s.transRef)
-      return { amount: 99, paidAt: now }
+      return { transRef: 'SCB000111', amount: 99, paidAt: now }
     }
     expect((await verifySlip(slip, verifier, { amount: 99, now })).ok).toBe(true)
     expect(await verifySlip(slip, verifier, { amount: 100, now })).toMatchObject({

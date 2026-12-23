@@ -212,6 +212,31 @@ describe.each(providers)('$name', (p) => {
   })
 })
 
+it('treats a forged slip as an answer, and a duplicate lookup as none', async () => {
+  const forged = [
+    slip2go({
+      ...key,
+      baseUrl: 'https://s.example',
+      fetch: reply({ code: '200500', message: 'Fraud' }).fetch,
+    }),
+    checkslip({ ...key, fetch: reply({ status: 422, code: 'QR_TAMPERED' }, 422).fetch }),
+  ]
+  for (const verify of forged) expect(await verify(slip)).toBeNull()
+
+  const seen = checkslip({
+    ...key,
+    fetch: reply({ ...checkslipFound, outcome: 'DUPLICATE' }).fetch,
+  })
+  await expect(seen(slip)).rejects.toMatchObject({ providerCode: 'DUPLICATE' })
+})
+
+it('refuses an answer that does not say which transfer it is about', async () => {
+  const anonymous = JSON.parse(JSON.stringify(easySlipFound).replace('"id":"004"', '"id":""'))
+  await expect(easySlip({ ...key, fetch: reply(anonymous).fetch })(slip)).rejects.toMatchObject({
+    reason: 'unexpected',
+  })
+})
+
 it('sends Checkslip the same idempotency key every time', async () => {
   const { fetch, calls } = reply(checkslipFound)
   const verify = checkslip({ ...key, fetch })
@@ -235,8 +260,8 @@ describe('firstAvailable', () => {
   }
 
   it('skips a provider that fails, but believes one that says no', async () => {
-    const found = vi.fn(async () => ({ amount: 1 }))
-    expect(await firstAvailable(down, found)(slip)).toEqual({ amount: 1 })
+    const found = vi.fn(async () => ({ transRef: 'REF123', amount: 1 }))
+    expect(await firstAvailable(down, found)(slip)).toMatchObject({ amount: 1 })
     found.mockClear()
     expect(await firstAvailable(async () => null, found)(slip)).toBeNull()
     expect(found).not.toHaveBeenCalled()

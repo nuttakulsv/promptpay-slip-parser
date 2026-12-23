@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -30,6 +30,7 @@ describe('cli', () => {
     copyFileSync('test/fixtures/bank-basic.png', join(dir, 'b, again.png'))
     copyFileSync('test/fixtures/no-qr.png', join(dir, 'c.png'))
     writeFileSync(join(dir, 'notes.txt'), 'not an image')
+    mkdirSync(join(dir, 'old.png'))
     const r = cli([dir, '--csv'])
     expect(r.code).toBe(1)
     const lines = r.out.trimEnd().split('\r\n')

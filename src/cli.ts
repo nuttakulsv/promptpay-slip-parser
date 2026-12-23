@@ -149,7 +149,8 @@ async function readMany(inputs: string[], format: 'csv' | 'json' | 'table'): Pro
       const names = readdirSync(input).filter((f) =>
         /\.(png|jpe?g|webp|gif|bmp|avif|heic)$/i.test(f),
       )
-      files.push(...names.sort().map((f) => join(input, f)))
+      const paths = names.sort().map((f) => join(input, f))
+      files.push(...paths.filter((path) => !isDirectory(path)))
     }
   }
 

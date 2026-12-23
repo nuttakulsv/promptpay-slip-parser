@@ -98,7 +98,8 @@ export function createSlipGuard({
   ttlSeconds = 10 * 365 * 24 * 60 * 60,
   prefix = 'slip:',
 }: SlipGuardOptions = {}): SlipGuard {
-  const paidKey = (slip: Slip) => `${prefix}${slipKey(slip)}:paid`
+  // In front, where no transaction reference can imitate it.
+  const paidKey = (slip: Slip) => `${prefix}paid:${slipKey(slip)}`
 
   async function take(key: string, ref?: string): Promise<ClaimResult> {
     const claimId = globalThis.crypto.randomUUID()

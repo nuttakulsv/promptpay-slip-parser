@@ -51,7 +51,8 @@ check for free, and the status is `unverified` instead of `paid`.
 
 > [!WARNING]
 > **A readable slip is not a payment.** The QR format is public and its checksum is not a signature, so anybody can
-> make a QR that parses. Only `paid` means that a provider confirmed the transfer.
+> make a QR that parses. Only `paid` means that a provider confirmed the transfer. Providers mask account numbers, so
+> the receiver is compared on the digits they show, usually four.
 
 ## What you get
 

@@ -20,7 +20,7 @@ This project is not affiliated with any of these companies.
 
 ## What an adapter guarantees
 
-- `null` means the provider said there is no such transfer. Nothing else becomes `null`.
+- `null` means the provider said there is no such transfer, or that the slip is forged. Nothing else becomes `null`.
 - Everything that is not an answer throws a `VerifierError`: no connection, a bank that is down, a slip that is
   too new to be visible, no credit left, a wrong key. `checkSlip` turns that into `pending`, so an outage never
   looks like a fake slip.
@@ -48,7 +48,8 @@ is worse than not knowing, so the adapter leaves `paidAt` out and `maxAgeMinutes
 
 ## Your own provider, or a bank
 
-A verifier is one function: `(slip) => Promise<Transfer | null>`.
+A verifier is one function: `(slip) => Promise<Transfer | null>`. `transRef` is required and must be the bank's own
+value, not a copy of `slip.transRef`: it proves that the answer is about this slip.
 
 ```js
 const verifier = async (slip) => {

@@ -119,8 +119,10 @@ describe.runIf(hasSqlite)('slip server', () => {
   it('checks a slip with the provider in one request', async () => {
     const receiverAccount = '123-4-55678-9'
     let answer = async (): Promise<Transfer | null> => ({
+      transRef: '016275104552BTF04123',
       amount: 1250,
       receiver: { account: 'xxx-x-x5678-x' },
+      raw: { id: 1n }, // JSON.stringify would throw on this
     })
     const { post, lines } = await start({ verify: { verifier: () => answer(), receiverAccount } })
     const slip = image('bank-basic.png')

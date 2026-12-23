@@ -3,7 +3,7 @@ import type { Slip } from './slip.js'
 /** What a bank API or slip checking service tells you about a transfer. */
 export interface Transfer {
   /** Must be the reference of the slip that was asked for, or the transfer is refused */
-  transRef?: string
+  transRef: string
   /** 3-digit code of the sending bank. Compared with the slip when present. */
   sendingBank?: string
   /** Amount in baht */
@@ -61,7 +61,7 @@ export async function verifySlip(
 function checkSameTransfer(slip: Slip, transfer: Transfer): string[] {
   const problems: string[] = []
   const ref = slip.kind === 'bank' ? slip.transRef : slip.transactionId
-  if (transfer.transRef !== undefined && transfer.transRef !== ref) {
+  if (transfer.transRef !== ref) {
     problems.push(`Provider answered about ${transfer.transRef}, the slip says ${ref}`)
   }
   const bank = slip.kind === 'bank' ? slip.sendingBank : undefined
@@ -72,7 +72,10 @@ function checkSameTransfer(slip: Slip, transfer: Transfer): string[] {
 }
 
 /** Returns a list of human-readable problems, empty when everything matches. */
-export function checkTransfer(transfer: Transfer, expect: Expectations): string[] {
+export function checkTransfer(
+  transfer: Omit<Transfer, 'transRef'>,
+  expect: Expectations,
+): string[] {
   const problems: string[] = []
 
   if (

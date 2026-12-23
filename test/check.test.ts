@@ -6,12 +6,16 @@ import { bankSlipPayload } from './helpers/payloads.js'
 
 const text = bankSlipPayload('004', 'REF123')
 const { slip } = parseSlip(text) as { slip: Slip }
-const transfer: Transfer = { amount: 1250, receiver: { account: 'xxx-x-x5678-x' } }
+const transfer: Transfer = {
+  transRef: 'REF123',
+  amount: 1250,
+  receiver: { account: 'xxx-x-x5678-x' },
+}
 const expected = { amount: 1250, receiverAccount: '123-4-55678-9' }
 
 describe('checkSlip', () => {
   it('goes from an image to paid', async () => {
-    const verifier = vi.fn(async () => transfer)
+    const verifier = vi.fn(async () => ({ ...transfer, transRef: '016275104552BTF04123' }))
     const image = await readFile(new URL('fixtures/bank-basic.png', import.meta.url))
     const options = { ref: 'order-1', guard: createSlipGuard(), verifier, expect: expected }
     expect(await checkSlip(image, options)).toMatchObject({ status: 'paid', repeated: false })
@@ -120,6 +124,20 @@ describe('checkSlip', () => {
         await checkSlip(text, { ref: 'a', guard: createSlipGuard(), verifier, expect: expected }),
       ).toMatchObject({ status: 'mismatch' })
     }
+  })
+
+  it('keeps a paid slip blocked whatever its reference looks like', async () => {
+    const guard = createSlipGuard()
+    const pay = (transRef: string, ref: string) =>
+      checkSlip(bankSlipPayload('004', transRef), {
+        ref,
+        guard,
+        verifier: async () => ({ ...transfer, transRef }),
+        expect: expected,
+      })
+    expect((await pay('X', 'a')).status).toBe('paid')
+    expect((await pay('X:paid', 'b')).status).toBe('paid')
+    expect((await pay('X', 'c')).status).toBe('duplicate')
   })
 
   it('says unverified without a verifier, and unreadable for other QR codes', async () => {

@@ -276,14 +276,15 @@ function transfer(
   if (!Number.isFinite(amount) || amount <= 0) {
     throw new VerifierError(provider, 'unexpected', 'no amount in the response')
   }
-  if (typeof fields.transRef !== 'string' || !fields.transRef) {
-    throw new VerifierError(provider, 'unexpected', 'no reference in the response')
+  // Without both we cannot tell that the answer is about the slip that was asked for.
+  const sendingBank = fields.sendingBank ? String(fields.sendingBank).padStart(3, '0') : ''
+  if (typeof fields.transRef !== 'string' || !fields.transRef || !sendingBank) {
+    throw new VerifierError(provider, 'unexpected', 'no reference or sending bank in the response')
   }
   const paidAt = typeof fields.paidAt === 'string' ? new Date(fields.paidAt) : undefined
   return {
     transRef: fields.transRef,
-    ...(typeof fields.sendingBank === 'string' &&
-      fields.sendingBank && { sendingBank: fields.sendingBank }),
+    sendingBank,
     amount,
     ...(paidAt && !Number.isNaN(paidAt.getTime()) && { paidAt }),
     sender: party(fields.sender),
